@@ -3,6 +3,7 @@
 $singletons = [
     'manager'      => 'FluentMail\App\Services\Mailer\Manager',
     'smtp'         => 'FluentMail\App\Services\Mailer\Providers\Smtp\Handler',
+    'werkmail'     => 'FluentMail\App\Services\Mailer\Providers\Smtp\Handler',
     'ses'          => 'FluentMail\App\Services\Mailer\Providers\AmazonSes\Handler',
     'mailgun'      => 'FluentMail\App\Services\Mailer\Providers\Mailgun\Handler',
     'sendgrid'     => 'FluentMail\App\Services\Mailer\Providers\SendGrid\Handler',

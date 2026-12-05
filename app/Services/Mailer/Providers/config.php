@@ -28,6 +28,37 @@ return [
             ],
             'note'     => '<a href="https://fluentsmtp.com/docs/set-up-fluent-smtp-with-any-host-or-mailer/" target="_blank" rel="noopener">' . __('Read the documentation', 'fluent-smtp') . '</a>' . __(' for how to configure any SMTP with FluentSMTP.', 'fluent-smtp')
         ],
+        'werkmail'    => [
+            'key'      => 'werkmail',
+            'title'    => 'Werkmail',
+            'image'    => fluentMailAssetUrl('images/provider-werkmail.svg'),
+            'provider' => 'werkmail',
+            'need_pro' => 'no',
+            'is_smtp'  => true,
+            /*
+             * Werkmail takes mail on its submission port, so this is the plain
+             * SMTP handler with the endpoint already filled in. Only the SMTP
+             * login from the Werkmail dashboard has to be entered, which keeps
+             * the suppression list, the content gate and the per-workspace
+             * limits in force for everything WordPress sends.
+             */
+            'options'  => [
+                'sender_name'      => '',
+                'sender_email'     => '',
+                'force_from_name'  => 'no',
+                'force_from_email' => 'yes',
+                'return_path'      => 'yes',
+                'host'             => 'smtp.werkmail.eu',
+                'port'             => '587',
+                'auth'             => 'yes',
+                'username'         => '',
+                'password'         => '',
+                'auto_tls'         => 'yes',
+                'encryption'       => 'tls',
+                'key_store'        => 'db'
+            ],
+            'note'     => '<a href="https://docs.werkmail.eu/smtp" target="_blank" rel="noopener">' . __('Read the documentation', 'fluent-smtp') . '</a>' . __(' for how to create an SMTP login in Werkmail.', 'fluent-smtp')
+        ],
         'tosend'      => [
             'key'      => 'tosend',
             'title'    => 'toSend',
