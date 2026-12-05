@@ -101,8 +101,9 @@ class SecretMasker
      *
      * 1 - one credential per provider: SMTP password, API keys, OAuth client secret.
      * 2 - plus the Gmail and Outlook access/refresh tokens and the SES access key.
+     * 3 - plus the Werkmail SMTP password, which is the provider added in this release.
      */
-    const ENCRYPT_VERSION = 2;
+    const ENCRYPT_VERSION = 3;
 
     /**
      * The connection fields that are stored encrypted, per provider.
@@ -120,6 +121,7 @@ class SecretMasker
      */
     const ENCRYPTED_FIELDS = [
         'smtp'        => ['password' => 1],
+        'werkmail'    => ['password' => 3],
         'ses'         => ['secret_key' => 1, 'access_key' => 2],
         'mailgun'     => ['api_key' => 1],
         'sendgrid'    => ['api_key' => 1],
@@ -135,7 +137,8 @@ class SecretMasker
     ];
 
     const ENDPOINT_FIELDS = [
-        'smtp' => ['host', 'port', 'username'],
+        'smtp'     => ['host', 'port', 'username'],
+        'werkmail' => ['host', 'port', 'username'],
     ];
 
     public static function endpointChanged($values, $stored)
@@ -164,7 +167,7 @@ class SecretMasker
             }
         }
 
-        if ($provider === 'smtp' && static::smtpSecurityLevel($values) < static::smtpSecurityLevel($stored)) {
+        if (in_array($provider, ['smtp', 'werkmail'], true) && static::smtpSecurityLevel($values) < static::smtpSecurityLevel($stored)) {
             return true;
         }
 
