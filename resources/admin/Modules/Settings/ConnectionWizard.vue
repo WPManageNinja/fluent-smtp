@@ -188,6 +188,7 @@ export default {
         sendinblue,
         sparkpost,
         smtp,
+        werkmail: smtp,
         gmail,
         outlook,
         postmark,
