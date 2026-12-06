@@ -47,16 +47,18 @@ class Handler extends BaseHandler
             'isTransactional' => ($this->getSetting('mail_type') == 'transactional') ? true : false
         ];
 
-        if ($this->phpMailer->ContentType == 'text/html') {
+        $contentType = $this->getHeader('content-type');
+
+        if ($contentType == 'text/html') {
             $postData['bodyHtml'] = $this->getBody();
-        } else if ($this->phpMailer->ContentType == 'multipart/alternative') {
+        } else if ($contentType == 'multipart/alternative') {
             $postData['bodyHtml'] = $this->getBody();
             $postData['bodyText'] = $this->phpMailer->AltBody;
         } else {
             $postData['bodyText'] = $this->getBody();
         }
 
-        foreach ($this->getParam('custom_headers') as $header) {
+        foreach ($this->getCustomHeaderList() as $header) {
             $key = trim($header['key']);
             $postData['headers_' . $key] = $key . ': ' . trim($header['value']);
         }
@@ -68,10 +70,12 @@ class Handler extends BaseHandler
         $actualData = implode('', $this->postbody);
 
         try {
-            $response = wp_remote_post($this->url . 'email/send?apikey=' . $this->getSetting('api_key'), array(
+            // The key goes in a header, never the URL: URLs end up in server, proxy and HTTP-logging plugin logs.
+            $response = wp_remote_post($this->url . 'email/send', array(
                     'method'  => 'POST',
                     'headers' => array(
-                        'content-type' => 'multipart/form-data; boundary=' . $this->boundary
+                        'content-type'          => 'multipart/form-data; boundary=' . $this->boundary,
+                        'X-ElasticEmail-ApiKey' => $this->getSetting('api_key')
                     ),
                     'body'    => $actualData
                 )
@@ -277,9 +281,10 @@ class Handler extends BaseHandler
     public function checkConnection($connection)
     {
         $this->setSettings($connection);
+        // A GET body is sent as the query string, so the key goes in a header instead.
         $request = wp_remote_get($this->url . 'account/profileoverview', [
-            'body' => [
-                'apikey' => $this->getSetting('api_key')
+            'headers' => [
+                'X-ElasticEmail-ApiKey' => $this->getSetting('api_key')
             ]
         ]);
 

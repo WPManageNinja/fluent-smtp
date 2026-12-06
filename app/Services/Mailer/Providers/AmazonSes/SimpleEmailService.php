@@ -396,7 +396,7 @@ class SimpleEmailService
                 $ses_response->error = array('code' => $ses_response->code, 'message' => __('Unexpected HTTP status', 'fluent-smtp'));
             }
             if ($ses_response->error !== false) {
-                return new \WP_Error($ses_response->code, $this->getErrorMessage('ListIdentities', $ses_response->error), $ses_response->error);
+                return new \WP_Error($ses_response->code ?: 'ses_transport_error', $this->getErrorMessage('ListIdentities', $ses_response->error), $ses_response->error);
             }
 
             if (!isset($ses_response->body)) {
@@ -500,7 +500,7 @@ class SimpleEmailService
             $ses_response->error = array('code' => $ses_response->code, 'message' => __('Unexpected HTTP status', 'fluent-smtp'));
         }
         if ($ses_response->error !== false) {
-            return new \WP_Error($ses_response->code, $this->getErrorMessage('getSendQuota', $ses_response->error), $ses_response->error);
+            return new \WP_Error($ses_response->code ?: 'ses_transport_error', $this->getErrorMessage('getSendQuota', $ses_response->error), $ses_response->error);
         }
 
         $response = array();
@@ -690,7 +690,8 @@ class SimpleEmailService
 
         $ses_response = $ses_request->getResponse();
         if (($ses_response->error === false && $ses_response->code !== 200) || $ses_response->error !== false) {
-            return new \WP_Error($ses_response->code, $this->getErrorMessage('sendRawEmail', $ses_response->error), $ses_response->error);
+            // WP_Error discards a zero code, including the original cURL diagnostic.
+            return new \WP_Error($ses_response->code ?: 'ses_transport_error', $this->getErrorMessage('sendRawEmail', $ses_response->error), $ses_response->error);
         }
 
         return array(
