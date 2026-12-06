@@ -9,11 +9,11 @@ return function () {
     $plain = "First paragraph\r\n\r\nDetails: https://example.test/info?a=1&b=2";
     $html = '<p>Details</p>';
     $cases = [
-        // Content type, primary body, alternative, expected HTML, expected text, attachment.
-        'plain text' => ['text/plain', $plain, '', '', $plain, false],
-        'empty primary text' => ['text/plain', '', $plain, '', $plain, false],
-        'zero primary text' => ['text/plain', '0', $plain, '', '0', false],
-        'plain text with attachment' => ['Text/Plain; charset=UTF-8', $plain, 'unused alternative', '', $plain, true],
+        // Content type, primary body, alternative, expected HTML (null: no html_body key), expected text, attachment.
+        'plain text' => ['text/plain', $plain, '', null, $plain, false],
+        'empty primary text' => ['text/plain', '', $plain, null, $plain, false],
+        'zero primary text' => ['text/plain', '0', $plain, null, '0', false],
+        'plain text with attachment' => ['Text/Plain; charset=UTF-8', $plain, 'unused alternative', null, $plain, true],
         'HTML' => ['text/html', $html, '', $html, '', false],
         'HTML with alternative' => ['text/html', $html, $plain, $html, $plain, false],
         'multipart' => ['multipart/alternative; boundary=b1', $html, $plain, $html, $plain, false],

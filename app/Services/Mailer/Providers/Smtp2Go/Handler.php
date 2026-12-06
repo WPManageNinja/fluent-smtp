@@ -75,6 +75,12 @@ class Handler extends BaseHandler {
             }
         }
 
+        // SMTP2GO needs html_body or text_body. Send no html_body rather than an
+        // empty one, so a plain-text email does not get an empty HTML part.
+        if ($body['html_body'] === '') {
+            unset($body['html_body']);
+        }
+
         $params = [
             'body'    => json_encode($body),
             'headers' => $this->getRequestHeaders()
