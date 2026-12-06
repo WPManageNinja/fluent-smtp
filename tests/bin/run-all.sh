@@ -74,6 +74,11 @@ run_static() {
     record "lint: vendored-library-version" $?
   fi
 
+  if [ -f "$PLUGIN_DIR/tests/lint/committed-autoloader.php" ]; then
+    php "$PLUGIN_DIR/tests/lint/committed-autoloader.php"
+    record "lint: committed-autoloader" $?
+  fi
+
   php "$PLUGIN_DIR/tests/lint/raw-sql-prefix.php" "$PLUGIN_DIR/tests/lint/fixtures" >/dev/null 2>&1
   if [ $? -eq 1 ]; then
     echo "lint self-test: raw-sql-prefix still fires on fixtures"

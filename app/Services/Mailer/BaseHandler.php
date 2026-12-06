@@ -13,6 +13,11 @@ use FluentMail\App\Services\Mailer\ValidatorTrait;
 
 class BaseHandler
 {
+    /**
+     * An img tag's quoted src="cid:...": 1 is the tag up to src, 2 the quote, 3 the cid.
+     */
+    const INLINE_IMAGE_SRC = '/(<img\b[^>]*?\s)src\s*=\s*(["\'])cid:([^"\']+)\2/i';
+
     use ValidatorTrait;
 
     protected $app = null;
@@ -30,6 +35,8 @@ class BaseHandler
     protected $response = null;
 
     protected $existing_row_id = null;
+
+    protected $is_fallback_attempt = false;
 
     protected $sendStartedAt = null;
 
@@ -667,6 +674,50 @@ class BaseHandler
         return $subject;
     }
 
+    /**
+     * The email's custom headers, for handlers that send them through an API field.
+     *
+     * A list of ['key' => name, 'value' => value] in the order they were added.
+     * A name can repeat when a phpmailer_init listener adds it twice. A header
+     * named exactly Return-Path is removed. Values are raw UTF-8: not RFC 2047
+     * encoded, not folded, and never holding CR or LF (PHPMailer refuses them).
+     * Nothing is filtered: the handler puts each header in its API's field with
+     * any encoding that API documents, and the provider decides what it accepts.
+     * A handler with its own Reply-To field skips a custom Reply-To: a Reply-To
+     * belongs in PHPMailer's reply-to list, which the handler sends in that field.
+     *
+     * @return array<int, array{key: string, value: string}>
+     */
+    protected function getCustomHeaderList()
+    {
+        return (array) $this->getParam('custom_headers', []);
+    }
+
+    /**
+     * The log row's `extra` column.
+     *
+     * The custom headers are added after the sanitiser on purpose: it erases
+     * `<https://...>` values such as List-Unsubscribe and References, and throws
+     * on a value that looks serialized, which loses the row. They are replayed
+     * only into wp_mail(), where they came from, and shown as text in the log
+     * viewer's Email Headers panel.
+     *
+     * @return string
+     */
+    protected function extraForLog()
+    {
+        $extra = $this->recursiveSanitize($this->getExtraParams());
+
+        foreach ($this->getCustomHeaderList() as $header) {
+            $extra['custom_headers'][] = [
+                'key'   => (string) wp_check_invalid_utf8((string) $header['key'], true),
+                'value' => (string) wp_check_invalid_utf8((string) $header['value'], true),
+            ];
+        }
+
+        return serialize($extra);
+    }
+
     protected function getExtraParams()
     {
         $this->attributes['extra']['provider'] = $this->getSetting('provider');
@@ -756,7 +807,7 @@ class BaseHandler
             'status'   => $status ? 'sent' : 'failed',
             'response' => $this->serialize($response),
             'headers'  => $this->serialize($this->getParam('headers')),
-            'extra'    => $this->serialize($this->getExtraParams())
+            'extra'    => $this->extraForLog()
         ];
 
         if($this->existing_row_id) {
@@ -773,21 +824,144 @@ class BaseHandler
 
                 $data['response'] = $this->serialize( $row['response']);
                 $data['retries'] = $row['retries'] + 1;
-                (new Logger())->updateLog($data, ['id' => $row['id']]);
+                $updated = (new Logger())->updateLog($data, ['id' => $row['id']]);
+
+                if ($updated === false) {
+                    global $wpdb;
+                    fluentMailDebugLog('Failed to update email log after the fallback attempt - ' . $wpdb->last_error);
+                    $fallbackNote = $row['response'];
+                    unset($fallbackNote['fallback_response']);
+                    $updated = (new Logger())->updateLog([
+                        'status'   => $data['status'],
+                        'retries'  => $data['retries'],
+                        'response' => $this->serialize($fallbackNote)
+                    ], ['id' => $row['id']]);
+                }
+
+                if ($updated === false) {
+                    fluentMailDebugLog('Failed to update email log status after the fallback attempt - ' . $wpdb->last_error);
+                }
 
                 if(!$status) {
-                    do_action('fluentmail_email_sending_failed_no_fallback', $row['id'], $this, $data);
+                    // A failed send must still alert when its log row could not be updated.
+                    do_action('fluentmail_email_sending_failed_no_fallback', $row['id'], $this, $updated === false ? self::withUnsavedLogNote($data) : $data);
                 }
             }
         } else {
-            $logId = (new Logger)->add($data);
+            try {
+                $logId = $this->insertLog($data);
+            } catch (\Throwable $e) {
+                if ($status || $this->is_fallback_attempt) {
+                    throw $e;
+                }
+
+                fluentMailDebugLog('Failed to write email log - ' . $e->getMessage());
+                try {
+                    $logId = $this->logFailedSendWithoutContent($response, $e->getMessage());
+                } catch (\Throwable $retryError) {
+                    fluentMailDebugLog('Failed to write email log without its content - ' . $retryError->getMessage());
+                    $logId = 0;
+                }
+            }
+
             if(!$status) {
-                // We have to fire an action for this failed job
-                $status = apply_filters('fluentmail_email_sending_failed', $status, $logId, $this, $data);
+                if ($this->is_fallback_attempt) {
+                    do_action('fluentmail_email_sending_failed_no_fallback', $logId, $this, $logId ? $data : self::withUnsavedLogNote($data));
+                } else {
+                    // We have to fire an action for this failed job
+                    $status = apply_filters('fluentmail_email_sending_failed', $status, $logId, $this, $data);
+                }
             }
         }
 
         return $status;
+    }
+
+    /**
+     * Insert a completed-send log and return its durable row ID.
+     *
+     * @param array $data
+     * @return int
+     */
+    protected function insertLog($data)
+    {
+        $logId = (new Logger)->add($data);
+
+        if ((int) $logId < 1) {
+            throw new \RuntimeException('Failed to insert the email log.');
+        }
+
+        return (int) $logId;
+    }
+
+    protected function logFailedSendWithoutContent($response, $fallbackReason = '')
+    {
+        global $wpdb;
+
+        $reason = $wpdb->last_error ? $wpdb->last_error : ($fallbackReason ? $fallbackReason : 'unknown database error');
+        fluentMailDebugLog('Failed to write email log, storing it without its content - ' . $reason);
+
+        $extra = (array) $this->getExtraParams();
+        $extra['body_not_logged'] = true;
+        $extra['log_error'] = substr($reason, 0, 500);
+
+        $errorMessage = is_array($response) && isset($response['message']) && is_scalar($response['message']) ? (string) $response['message'] : '';
+
+        return (int) (new Logger)->add([
+            'to'          => $this->serialize(self::storableText($this->attributes['to'])),
+            'from'        => self::storableText($this->attributes['from']),
+            'subject'     => trim(self::storableText(sanitize_text_field($this->attributes['subject']))),
+            'body'        => '',
+            'attachments' => $this->serialize([]),
+            'status'      => 'failed',
+            'response'    => $this->serialize(['message' => self::storableText(substr($errorMessage, 0, 500))]),
+            'headers'     => $this->serialize([]),
+            'extra'       => $this->serialize($extra)
+        ]);
+    }
+
+    /**
+     * Mark an alert's log data when its log row could not be saved, so the
+     * alert still goes out and says why the log link may show nothing.
+     *
+     * @param array $data
+     * @return array
+     */
+    public static function withUnsavedLogNote($data)
+    {
+        $note = __('The email log could not be saved.', 'fluent-smtp');
+        $response = isset($data['response']) ? maybe_unserialize($data['response']) : [];
+
+        if (!is_array($response)) {
+            $response = [];
+        }
+
+        if (!empty($response['fallback_response']['message']) && is_string($response['fallback_response']['message'])) {
+            $response['fallback_response']['message'] = $note . ' ' . $response['fallback_response']['message'];
+        } else {
+            $message = isset($response['message']) && is_string($response['message']) ? $response['message'] : '';
+            $response['message'] = trim($note . ' ' . $message);
+        }
+
+        $data['response'] = serialize($response);
+
+        return $data;
+    }
+
+    protected static function storableText($value)
+    {
+        if (is_array($value)) {
+            return array_map([static::class, 'storableText'], $value);
+        }
+
+        if (!is_string($value)) {
+            return $value;
+        }
+
+        $value = wp_check_invalid_utf8($value, true);
+        $stripped = preg_replace('/[\x{10000}-\x{10FFFF}]/u', '', $value);
+
+        return is_string($stripped) ? $stripped : $value;
     }
 
     protected function shouldBeLogged($status)
@@ -893,6 +1067,7 @@ class BaseHandler
     public function setRowId($id)
     {
         $this->existing_row_id = $id;
+        $this->is_fallback_attempt = true;
     }
 
     public function addNewSenderEmail($connection, $email)
@@ -1102,6 +1277,199 @@ class BaseHandler
         }
 
         return $ids;
+    }
+
+    /**
+     * Whether a cid can safely be an embedded image's file name, for providers that
+     * tie the two together. It must be an image, and the cid must not say it is
+     * some other kind of file: as a name, "abc@example.com" reads as a DOS program.
+     * A space does not embed; a backslash would escape a header's quote; a slash or
+     * trailing dot would hide what the name says.
+     *
+     * @param string $cid
+     * @param array  $attachment One row of PHPMailer::getAttachments()
+     * @param string $name       Its delivered name.
+     * @return bool
+     */
+    protected static function canNameByCid($cid, $attachment, $name)
+    {
+        if ($cid === '' || preg_match('/[\s\\\\\/]|\.$/', $cid) || !self::isImageAttachment($attachment, $name)) {
+            return false;
+        }
+
+        $suffix = pathinfo($cid, PATHINFO_EXTENSION);
+
+        return $suffix === '' || \PHPMailer\PHPMailer\PHPMailer::_mime_types($suffix) === self::attachmentType($attachment);
+    }
+
+    /**
+     * The cids an HTML body shows with an img tag's quoted src, each with whether
+     * every use is written exactly src="cid:<cid>".
+     *
+     * @param string $html
+     * @return array cid => bool
+     */
+    protected static function inlineImageSources($html)
+    {
+        if (!preg_match_all(self::INLINE_IMAGE_SRC, (string) $html, $matches)) {
+            return [];
+        }
+
+        $sources = [];
+
+        foreach ($matches[3] as $i => $cid) {
+            $doubleQuoted = 'src="cid:' . $cid . '"';
+            $isPlain = substr($matches[0][$i], -strlen($doubleQuoted)) === $doubleQuoted;
+            $sources[$cid] = $isPlain && (!isset($sources[$cid]) || $sources[$cid]);
+        }
+
+        return $sources;
+    }
+
+    /**
+     * Generated file names (inline-1.png and so on) for the embedded images an HTML
+     * body shows, for providers that embed an image by its file name. Only images
+     * are named, with their own extension or one from their type; $keep decides
+     * which keep the name they have.
+     *
+     * @param array    $attachments PHPMailer::getAttachments()
+     * @param string   $html
+     * @param callable $keep  fn(string $cid, array $attachment, string $name, bool $plainSrc): bool
+     * @param array    $taken Names a generated name must not take.
+     * @return array Attachment key => ['cid' => string, 'name' => string].
+     */
+    protected static function inlineImageNames($attachments, $html, $keep, $taken)
+    {
+        $sources = self::inlineImageSources($html);
+
+        if (!$sources) {
+            return [];
+        }
+
+        $taken = array_flip($taken);
+        $names = [];
+        $number = 0;
+
+        foreach (self::inlineContentIds($attachments) as $key => $cid) {
+            if (!isset($sources[$cid])) {
+                continue;
+            }
+
+            $name = self::attachmentName($attachments[$key]);
+
+            if (!self::isImageAttachment($attachments[$key], $name) || $keep($cid, $attachments[$key], $name, $sources[$cid])) {
+                continue;
+            }
+
+            $extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+
+            if ($extension === '') {
+                $extension = ltrim(self::extensionForType(self::attachmentType($attachments[$key])), '.');
+            }
+
+            if ($extension === '') {
+                continue;
+            }
+
+            do {
+                $number++;
+                $generated = 'inline-' . $number . '.' . $extension;
+            } while (isset($taken[$generated]));
+
+            $names[$key] = ['cid' => $cid, 'name' => $generated];
+        }
+
+        return $names;
+    }
+
+    /**
+     * Generated names for the embedded images whose cid cannot be a file name, for
+     * providers that otherwise send an image under its cid. Every real name and cid
+     * is reserved, so a generated name never clashes with one kept as it is.
+     *
+     * @param array  $attachments PHPMailer::getAttachments()
+     * @param string $html        The HTML being sent, '' for a plain-text email.
+     * @return array Attachment key => ['cid' => string, 'name' => string].
+     */
+    protected static function inlineNamesForUnsafeCids($attachments, $html)
+    {
+        if ($html === '') {
+            return [];
+        }
+
+        $taken = array_merge(array_map(function ($attachment) {
+            return self::attachmentName($attachment);
+        }, $attachments), array_values(array_filter(self::inlineContentIds($attachments), 'strlen')));
+
+        return self::inlineImageNames($attachments, $html, function ($cid, $attachment, $name) {
+            return self::canNameByCid($cid, $attachment, $name);
+        }, $taken);
+    }
+
+    /**
+     * The HTML with each generated name's src pointed at it, for images really in
+     * the request, always written src="...". Only the request is edited: the log,
+     * a fallback connection and a resend all keep the original.
+     *
+     * @param string $html
+     * @param array  $inlineNames From inlineImageNames().
+     * @param array  $sentNames   File names going to the provider.
+     * @return string
+     */
+    protected static function pointHtmlAtInlineNames($html, $inlineNames, $sentNames)
+    {
+        $sent = array_flip($sentNames);
+        $map = [];
+
+        foreach ($inlineNames as $inline) {
+            if (isset($sent[$inline['name']])) {
+                $map[$inline['cid']] = $inline['name'];
+            }
+        }
+
+        if (!$map) {
+            return $html;
+        }
+
+        $edited = preg_replace_callback(self::INLINE_IMAGE_SRC, function ($match) use ($map) {
+            if (!isset($map[$match[3]])) {
+                return $match[0];
+            }
+
+            return $match[1] . 'src="cid:' . $map[$match[3]] . '"';
+        }, $html);
+
+        return is_string($edited) ? $edited : $html;
+    }
+
+    /**
+     * Whether everything an attachment says about itself says image: its type,
+     * its name and, for a file on disk, its path. For handlers that choose a
+     * name for an embedded image, which must never make another file look like one.
+     *
+     * @param array  $attachment One row of PHPMailer::getAttachments()
+     * @param string $name       Its delivered name.
+     * @return bool
+     */
+    protected static function isImageAttachment($attachment, $name)
+    {
+        $types = [self::attachmentType($attachment)];
+
+        foreach ([$name, empty($attachment[5]) ? (string) $attachment[0] : ''] as $file) {
+            $extension = pathinfo($file, PATHINFO_EXTENSION);
+
+            if ($extension !== '') {
+                $types[] = \PHPMailer\PHPMailer\PHPMailer::_mime_types($extension);
+            }
+        }
+
+        foreach ($types as $type) {
+            if (strpos($type, 'image/') !== 0) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
