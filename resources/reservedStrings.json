@@ -35,7 +35,7 @@
   "__SMTP_CRED_HELP": "Turn this on to send a username and password to the SMTP server. Most servers require it.",
   "__ANOTHER_CONNECTION_NOTICE": "Another connection already uses this address. Saving will replace it.",
   "__EMAIL_LOGGING_OFF": "Email logging is off. Only failed and resent emails appear here.",
-  "__EMAIL_SUMMARY_INTRO": "A regular email with how much this site sent, and how much of it failed.",
+  "__EMAIL_SUMMARY_INTRO": "See how many emails were sent or failed, and the most frequent subject lines for each.",
   "__SUBSCRIBE_INTRO": "Get an email when there is a new release, and the occasional tip.",
   "__DEFAULT_MAIL_WARNING": "The Default (none) option does not use SMTP and will not improve delivery on your site.",
   "__TELE_RESPONSE_ERROR": "Could not read the Telegram connection status. The server said: ",
@@ -72,5 +72,7 @@
   "Sun": "Sun",
   "__REQUEST_FAILED": "The request did not complete. Please reload the page and check whether the change was saved before trying again.",
   "__SECRET_SAVED_HELP": "Saved and hidden. This credential is never sent back to your browser - press Replace to enter a new one.",
-  "__SMTP_PORT_HELP": "Select <strong>ssl</strong> on port <strong>465</strong>, or <strong>tls</strong> on port <strong>25</strong> or <strong>587</strong>"
+  "__SMTP_PORT_HELP": "Select <strong>ssl</strong> on port <strong>465</strong>, or <strong>tls</strong> on port <strong>25</strong> or <strong>587</strong>",
+  "__SMTP2GO_REGION_TIP": "Sends through the SMTP2GO API servers in this region. Pick the one closest to your web server; your API key works with every region.",
+  "__SENDGRID_REGION_TIP": "Choose EU if your SendGrid account or subuser uses EU data residency. SendGrid refuses those accounts on the global API with \"not authorized to send mail based on their regional attribute\"."
 }

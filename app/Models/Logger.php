@@ -5,6 +5,7 @@ namespace FluentMail\App\Models;
 use Exception;
 use InvalidArgumentException;
 use FluentMail\Includes\Support\Arr;
+use FluentMail\App\Services\Mailer\BaseHandler;
 
 class Logger extends Model
 {
@@ -33,8 +34,9 @@ class Logger extends Model
      * Columns log navigation may filter on. `filter_by` arrives from the
      * request and lands in the query as an identifier, which prepare() cannot
      * bind, so a value outside this list is dropped instead of interpolated.
-     * Every key is re-checked against it in buildWhere()'s loop, which is the
-     * one place an identifier is written into SQL.
+     * Every key is re-checked against it in buildWhere()'s loop. The only other
+     * identifiers buildWhere() writes are search columns, taken from
+     * $fillables and $searchables.
      */
     protected $filterables = [
         'status',
@@ -136,33 +138,24 @@ class Logger extends Model
             $where['created_at'] = $dateRange;
         }
 
-        if (isset($data['query']) && is_scalar($data['query']) && trim($data['query']) !== '') {
-            $query = trim($data['query']);
-            $columns = $this->searchables;
+        /*
+         * The search box, read exactly as get() reads it for the list: a
+         * `column:text` search of any fillable column, otherwise the text in
+         * any searchable column, always LIKE, and ANDed with the filters. The
+         * viewer's Prev and Next walk the list the search produced, so any
+         * other reading leaves them on rows the list did not show.
+         */
+        $hasSearch = !empty($data['query']) && is_scalar($data['query']);
+        $search = $hasSearch ? trim(sanitize_text_field($data['query'])) : '';
+        $searchColumns = $this->searchables;
 
-            /*
-             * The same reading get() gives the search box: `subject:invoice` is a
-             * search of that one column, not of every column for the literal text.
-             * The viewer's Prev and Next walk the list the search produced, so a
-             * column search that the list understood and the navigation did not
-             * left Next with nothing to land on.
-             */
-            if (strpos($query, ':')) {
-                $parts = explode(':', $query);
-                $column = array_shift($parts);
+        if ($hasSearch && strpos($search, ':')) {
+            $parts = explode(':', $search);
+            $column = array_shift($parts);
 
-                if (in_array($column, $this->filterables, true)) {
-                    $columns = [$column];
-                    $query = trim(implode(':', $parts));
-                }
-            }
-
-            foreach ($columns as $column) {
-                if (isset($where[$column])) {
-                    $where[$column] .= '|' . $query;
-                } else {
-                    $where[$column] = $query;
-                }
+            if (in_array($column, $this->fillables, true)) {
+                $searchColumns = [$column];
+                $search = trim(implode(':', $parts));
             }
         }
 
@@ -207,6 +200,15 @@ class Logger extends Model
 
         if ($orWhere) {
             $orWhere = 'AND (' . trim($orWhere, 'OR ') . ')';
+        }
+
+        if ($hasSearch) {
+            $searchOr = [];
+            foreach ($searchColumns as $column) {
+                $args[] = '%' . $this->db->esc_like($search) . '%';
+                $searchOr[] = "`{$column}` LIKE '%s'";
+            }
+            $orWhere .= ' AND (' . implode(' OR ', $searchOr) . ')';
         }
 
         $whereClause = implode(' ', [$whereClause, trim($andWhere), $orWhere]);
@@ -257,9 +259,90 @@ class Logger extends Model
              * HTML has to escape it at that point, as digest_email.php does.
              */
             $result[$key]['subject'] = wp_unslash($result[$key]['subject']);
+
+            if (array_key_exists('attachments', $result[$key])) {
+                $result[$key]['attachment_list'] = static::describeAttachments($result[$key]['attachments']);
+                $result[$key]['attachments'] = BaseHandler::attachmentsForLog($result[$key]['attachments']);
+            }
         }
 
         return $result;
+    }
+
+    /**
+     * Each logged attachment with whether a resend can include it.
+     *
+     * - `ok`: a file that is still readable where it was attached from.
+     * - `in_memory`: data the sending plugin built in memory (addStringAttachment(),
+     *   e.g. an invoice PDF). The log does not keep the data, so it cannot be resent.
+     * - `missing`: a file that has been deleted, moved or can no longer be read.
+     * - `unchecked`: a file whose state was not looked up ($checkFiles false).
+     *
+     * The log list and viewer do not check files: that is a few filesystem calls
+     * per attachment on every page load, slow on network storage, for a state
+     * that only matters when a resend is about to run. The resend actions ask
+     * for it through attachmentStatus() instead.
+     *
+     * @param mixed $attachments The unserialized `attachments` column.
+     * @param bool  $checkFiles  Look up whether each file can still be read.
+     * @return array[] [['name' => string, 'status' => string, 'inline' => bool, 'size' => int|null], ...]
+     */
+    public static function describeAttachments($attachments, $checkFiles = false)
+    {
+        if (!is_array($attachments)) {
+            return [];
+        }
+
+        $list = [];
+
+        foreach ($attachments as $attachment) {
+            $described = static::describeAttachment($attachment, $checkFiles);
+
+            if ($described) {
+                unset($described['record']);
+                $list[] = $described;
+            }
+        }
+
+        return $list;
+    }
+
+    /**
+     * One logged attachment, normalized: its PHPMailer record and how it stands.
+     *
+     * @param mixed $attachment A PHPMailer record, or a bare path from very old rows.
+     * @param bool  $checkFiles Look up whether a file can still be read; otherwise its status is `unchecked`.
+     * @return array|null ['name', 'status', 'inline', 'size', 'record'], or null when the entry is not an attachment.
+     */
+    protected static function describeAttachment($attachment, $checkFiles = true)
+    {
+        if (is_string($attachment) && $attachment !== '') {
+            $attachment = [$attachment, basename($attachment), basename($attachment)];
+        }
+
+        if (!is_array($attachment)) {
+            return null;
+        }
+
+        $inMemory = !empty($attachment[5]);
+        $path = isset($attachment[0]) && is_string($attachment[0]) ? $attachment[0] : '';
+        $readable = !$inMemory && $checkFiles && BaseHandler::isReadableAttachmentPath($path);
+
+        if ($inMemory) {
+            $size = isset($attachment[8]) ? (int) $attachment[8] : (is_string($path) ? strlen($path) : null);
+            $status = 'in_memory';
+        } else {
+            $size = $readable ? (int) @filesize($path) : null;
+            $status = !$checkFiles ? 'unchecked' : ($readable ? 'ok' : 'missing');
+        }
+
+        return [
+            'name'   => (string) BaseHandler::attachmentName($attachment),
+            'status' => $status,
+            'inline' => isset($attachment[6]) && $attachment[6] === 'inline',
+            'size'   => $size,
+            'record' => $attachment,
+        ];
     }
 
     protected function maybeUnserialize(array $data)
@@ -371,11 +454,13 @@ class Logger extends Model
                 'created_at' => current_time('mysql')
             ]);
 
-            return $this->getDb()->table(FLUENT_MAIL_DB_PREFIX . 'email_logs')
+            $id = $this->getDb()->table(FLUENT_MAIL_DB_PREFIX . 'email_logs')
                 ->insert($data);
 
+            return is_numeric($id) ? (int) $id : 0;
         } catch (Exception $e) {
-            return $e;
+            fluentMailDebugLog('Failed to insert email log - ' . $e->getMessage());
+            return 0;
         }
     }
 
@@ -472,12 +557,53 @@ class Logger extends Model
         ];
     }
 
+    /**
+     * Whether a resend of each log can still include its attachments.
+     *
+     * Called by the resend actions just before they run, for the logs that have
+     * attachments, so the log list itself never touches the filesystem.
+     *
+     * @param int[] $ids At most 50 log ids; the rest are ignored.
+     * @return array Log id => describeAttachments() list, with files checked.
+     */
+    public function attachmentStatus(array $ids)
+    {
+        $ids = array_slice(array_values(array_unique(array_filter(array_map('intval', $ids)))), 0, 50);
+
+        if (!$ids) {
+            return [];
+        }
+
+        $placeholders = implode(',', array_fill(0, count($ids), '%d'));
+        $rows = $this->db->get_results($this->db->prepare(
+            "SELECT `id`, `attachments` FROM {$this->table} WHERE `id` IN ({$placeholders})",
+            $ids
+        ));
+
+        $statuses = [];
+
+        foreach ((array) $rows as $row) {
+            $statuses[(int) $row->id] = static::describeAttachments($this->unserialize($row->attachments), true);
+        }
+
+        return $statuses;
+    }
+
+    /**
+     * One log row, with `extra` and `response` unserialized.
+     *
+     * @param int $id
+     * @return array|null Null when no row has this id.
+     */
     public function find($id)
     {
-
         $row = $this->getDb()->table(FLUENT_MAIL_DB_PREFIX . 'email_logs')
             ->where('id', $id)
             ->first();
+
+        if (!$row) {
+            return null;
+        }
 
         $row->extra = $this->unserialize($row->extra);
 
@@ -490,28 +616,76 @@ class Logger extends Model
     {
         $email = $this->find($id);
 
+        // Deleted since the list was loaded (another admin, the log purge, Delete All).
+        if (!$email) {
+            throw new \Exception(esc_html__('This email log no longer exists.', 'fluent-smtp'), 404);
+        }
+
         $email['to']          = $this->normalizeLoggedRecipients($this->unserialize($email['to']));
         $email['headers']     = $this->unserialize($email['headers']);
         $email['attachments'] = $this->unserialize($email['attachments']);
         $email['extra']       = $this->unserialize($email['extra']);
 
-        // Convert PHPMailer attachment format to wp_mail format
+        if (is_array($email['extra']) && !empty($email['extra']['body_not_logged'])) {
+            throw new Exception(__("This email can't be resent because its content could not be saved in the log.", 'fluent-smtp'), 422);
+        }
+
+        /*
+         * Files still on disk go out again under their original name, and inline
+         * images with their original cid, through wp_mail()'s own arguments: an
+         * attachment keyed by its file name, and embeds keyed by cid. No hook is
+         * needed, so filters, pre_wp_mail transports and queue plugins see the
+         * same files the resend sends. In-memory attachments and files that are
+         * gone cannot be included; they are reported back so the admin is told.
+         */
+        $skippedAttachments = [];
         $wpMailAttachments = [];
-        if (!empty($email['attachments']) && is_array($email['attachments'])) {
-            foreach ($email['attachments'] as $attachment) {
-                if (is_array($attachment)) {
-                    // PHPMailer format: [path, filename, name, encoding, type, isString, disposition, cid]
-                    if (isset($attachment[0]) && is_string($attachment[0])) {
-                        $filePath = $attachment[0];
-                        if (file_exists($filePath) && is_readable($filePath)) {
-                            $wpMailAttachments[] = $filePath;
-                        }
-                    }
-                } elseif (is_string($attachment)) {
-                    if (file_exists($attachment) && is_readable($attachment)) {
-                        $wpMailAttachments[] = $attachment;
-                    }
-                }
+        $wpMailEmbeds = [];
+        $embedMeta = [];
+
+        // Another plugin's wp_mail() may not take $embeds (the sixth argument). Inline
+        // images then go out as ordinary attachments rather than being dropped.
+        $acceptsEmbeds = true;
+        try {
+            $wpMail = new \ReflectionFunction('wp_mail');
+            // A variadic wrapper (wp_mail(...$args)) forwards whatever it is given.
+            $acceptsEmbeds = $wpMail->isVariadic() || $wpMail->getNumberOfParameters() >= 6;
+        } catch (\ReflectionException $e) {
+            $acceptsEmbeds = true;
+        }
+
+        foreach ((is_array($email['attachments']) ? $email['attachments'] : []) as $attachment) {
+            $described = static::describeAttachment($attachment);
+
+            if (!$described) {
+                continue;
+            }
+
+            if ($described['status'] !== 'ok') {
+                $skippedAttachments[] = ['name' => $described['name'], 'status' => $described['status']];
+                continue;
+            }
+
+            $path = $described['record'][0];
+            $cid = isset($described['record'][7]) ? (string) $described['record'][7] : '';
+
+            if ($acceptsEmbeds && $described['inline'] && $cid !== '' && !isset($wpMailEmbeds[$cid])) {
+                $wpMailEmbeds[$cid] = $path;
+                $embedMeta[$cid] = [
+                    'path' => $path,
+                    'name' => $described['name'],
+                    'type' => isset($described['record'][4]) ? (string) $described['record'][4] : '',
+                ];
+                continue;
+            }
+
+            // A name that is already used, or one PHP would turn into an integer key,
+            // cannot be a key; that file goes out under its own file name instead.
+            $name = $described['name'];
+            if ($name === '' || isset($wpMailAttachments[$name]) || (string) (int) $name === $name) {
+                $wpMailAttachments[] = $path;
+            } else {
+                $wpMailAttachments[$name] = $path;
             }
         }
 
@@ -554,6 +728,24 @@ class Logger extends Model
             }
         }
 
+        /*
+         * Custom headers stored at send time. A resend to other recipients carries
+         * none, as with Cc and Bcc, so the original recipient's unsubscribe link
+         * does not reach them. Headers the lines above already rebuild are not
+         * repeated, and Message-ID and Date are left out: a resend is a new message.
+         */
+        $notReplayed = ['from', 'cc', 'bcc', 'reply-to', 'content-type', 'message-id', 'date'];
+        $storedHeaders = (!$hasCustomRecipients && isset($email['extra']['custom_headers']))
+            ? (array) $email['extra']['custom_headers']
+            : [];
+
+        foreach ($storedHeaders as $header) {
+            if (!isset($header['key'], $header['value']) || in_array(strtolower(trim($header['key'])), $notReplayed, true)) {
+                continue;
+            }
+            $headers[] = $header['key'] . ': ' . $header['value'];
+        }
+
         $headers = array_merge($headers, [
             'From: ' . $email['from']
         ]);
@@ -587,13 +779,33 @@ class Logger extends Model
 
             $startedAt = microtime(true);
 
-            $result = wp_mail(
-                $to,
-                $email['subject'],
-                $email['body'],
-                $headers,
-                $wpMailAttachments  // Use the converted attachment format
-            );
+            // wp_mail() names an embed after its path and detects its type; give the
+            // resend's own embeds (same path and cid) their logged name and type.
+            $embedArgs = function ($args) use ($embedMeta) {
+                $cid = isset($args['cid']) ? (string) $args['cid'] : '';
+                if (isset($embedMeta[$cid]) && isset($args['path']) && $args['path'] === $embedMeta[$cid]['path']) {
+                    $args['name'] = $embedMeta[$cid]['name'];
+                    if ($embedMeta[$cid]['type'] !== '') {
+                        $args['type'] = $embedMeta[$cid]['type'];
+                    }
+                }
+                return $args;
+            };
+
+            add_filter('wp_mail_embed_args', $embedArgs);
+
+            try {
+                $result = wp_mail(
+                    $to,
+                    $email['subject'],
+                    $email['body'],
+                    $headers,
+                    $wpMailAttachments,
+                    $wpMailEmbeds
+                );
+            } finally {
+                remove_filter('wp_mail_embed_args', $embedArgs);
+            }
 
             $durationMs = round((microtime(true) - $startedAt) * 1000, 1);
 
@@ -621,6 +833,10 @@ class Logger extends Model
                 $email['headers']     = $this->unserialize($email['headers']);
                 $email['attachments'] = $this->unserialize($email['attachments']);
                 $email['extra']       = $this->unserialize($email['extra']);
+                $email['attachment_list']     = static::describeAttachments($email['attachments']);
+                $email['attachments']         = BaseHandler::attachmentsForLog($email['attachments']);
+                $email['skipped_attachments'] = $skippedAttachments;
+                $email['resend_succeeded']    = (bool) $result;
                 return $email;
             }
         } catch (\PHPMailer\PHPMailer\Exception $e) {

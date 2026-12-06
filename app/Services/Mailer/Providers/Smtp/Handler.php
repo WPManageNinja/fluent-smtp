@@ -44,6 +44,8 @@ class Handler extends BaseHandler
 
             $this->phpMailer->isSMTP();
 
+            $this->installServerReplies();
+
             // The shared instance keeps this transport, and this relay's host
             // and credentials, until something resets it. Flag it so a fallback
             // to PHP mail() knows to switch back.
@@ -65,12 +67,12 @@ class Handler extends BaseHandler
                 $this->phpMailer->Password = '';
             }
 
-            $encryption = $this->getSetting('encryption');
+            $encryption = self::normalizeEncryption($this->getSetting('encryption'));
             $this->phpMailer->SMTPSecure = $encryption != 'none' ? $encryption : '';
 
             $fromEmail = $this->phpMailer->From;
 
-            if ($this->isForcedEmail() && !fluentMailIsListedSenderEmail($fromEmail)) {
+            if ($this->isForcedEmail() && !$this->isOwnSender($fromEmail)) {
                 $fromEmail = $this->getSetting('sender_email');
             }
 
@@ -121,11 +123,8 @@ class Handler extends BaseHandler
                 }
             }
 
-            if ($attachments = $this->getParam('attachments')) {
-                foreach ($attachments as $attachment) {
-                    $this->phpMailer->addAttachment($attachment[0], $this->getAttachmentName($attachment));
-                }
-            }
+            // Attachments are already on this shared PHPMailer. Adding them again
+            // treated in-memory data as a file path and duplicated inline images.
 
             if ($this->getParam('headers.content-type') == 'text/html' || $this->getParam('headers.content-type') == 'multipart/alternative') {
                 $this->phpMailer->isHTML(true);
@@ -147,7 +146,7 @@ class Handler extends BaseHandler
             ];
 
         } catch (\Exception $e) {
-            $returnResponse = new \WP_Error(422, $e->getMessage(), []);
+            $returnResponse = new \WP_Error(422, $this->failureMessage($e), []);
 
             // During a bulk session the relay may drop the kept-alive socket
             // under us (idle timeout, per-connection message cap, LB reset);
@@ -164,6 +163,12 @@ class Handler extends BaseHandler
                 // bad credentials) are never retried either.
                 if ($socketWasReused && $this->isRetrySafe($e)) {
                     try {
+                        // closeConnection() sent QUIT on the old socket, which noted the first attempt's reason.
+                        $smtp = $this->phpMailer->getSMTPInstance();
+                        if ($smtp instanceof ServerReplies) {
+                            $smtp->clearRecorded();
+                        }
+
                         $this->phpMailer->send();
 
                         // Healthy fresh connection — re-declare its identity
@@ -175,7 +180,7 @@ class Handler extends BaseHandler
                         ];
                     } catch (\Exception $retryException) {
                         BulkSendSessionHandler::closeConnection();
-                        $returnResponse = new \WP_Error(422, $retryException->getMessage(), []);
+                        $returnResponse = new \WP_Error(422, $this->failureMessage($retryException), []);
                     }
                 }
             }
@@ -225,6 +230,85 @@ class Handler extends BaseHandler
     }
 
     /**
+     * PHPMailer's SMTP connection, swapped for one that keeps the server's replies.
+     *
+     * Only PHPMailer's own class is swapped, and only while it is not connected,
+     * so a bulk session's open socket and another plugin's SMTP class are left
+     * alone. Anything recorded by an earlier send is cleared.
+     *
+     * @return void
+     */
+    private function installServerReplies()
+    {
+        // PHPMailer creates its SMTP object on first use; wp_mail() loads the class.
+        if (!class_exists(\PHPMailer\PHPMailer\SMTP::class, false)) {
+            return;
+        }
+
+        $smtp = $this->phpMailer->getSMTPInstance();
+
+        if (get_class($smtp) === \PHPMailer\PHPMailer\SMTP::class && !$smtp->connected()) {
+            $smtp = new ServerReplies();
+            $this->phpMailer->setSMTPInstance($smtp);
+        }
+
+        if ($smtp instanceof ServerReplies) {
+            $smtp->clearRecorded();
+        }
+    }
+
+    /**
+     * PHPMailer's failure message with the server's own reason added.
+     *
+     * @param \Exception $e The failure thrown by PHPMailer::send().
+     * @return string
+     */
+    private function failureMessage(\Exception $e)
+    {
+        $smtp = $this->phpMailer->getSMTPInstance();
+
+        if (!$smtp instanceof ServerReplies) {
+            return $e->getMessage();
+        }
+
+        $secrets = [];
+        if ($this->getSetting('auth') == 'yes') {
+            $username = (string) $this->getSetting('username');
+            $password = (string) $this->getSetting('password');
+            // What the login puts on the wire: LOGIN sends both base64-encoded, PLAIN one base64 line.
+            $secrets = array_filter([
+                base64_encode($username),
+                base64_encode($password),
+                base64_encode("\0" . $username . "\0" . $password),
+            ], 'strlen');
+        }
+
+        return $smtp->withReason($e->getMessage(), $secrets);
+    }
+
+    /**
+     * Keep the text inside an SMTP reply's angle brackets in the logged copy of a failure.
+     *
+     * In an SMTP reply <...> is protocol syntax (an address, local part or host), which the log's
+     * sanitize_text_field() would erase as a tag. Only the stored copy changes; the thrown message keeps
+     * the reply as sent. A bracket with whitespace inside, such as a tag with attributes, is left for the
+     * sanitiser to strip, and so is anything this could leave behind, such as <x> from <<x>>. A bare tag
+     * such as <b> becomes plain text.
+     *
+     * @param mixed $response The response or error payload to log.
+     * @param bool  $status   Whether the send succeeded.
+     * @return bool
+     */
+    public function processResponse($response, $status)
+    {
+        if (!$status && is_array($response) && isset($response['message']) && is_string($response['message'])) {
+            $response['message'] = preg_replace('/<([^<>\s]*)>/', '$1', $response['message']);
+        }
+
+        return parent::processResponse($response, $status);
+    }
+
+    /**
      * Connection-identifying settings for the keep-alive session guard.
      *
      * @return array
@@ -248,12 +332,58 @@ class Handler extends BaseHandler
     public function setSettings($settings)
     {
         if (Arr::get($settings, 'key_store') == 'wp_config') {
-            $settings['username'] = defined('FLUENTMAIL_SMTP_USERNAME') ? FLUENTMAIL_SMTP_USERNAME : '';
-            $settings['password'] = defined('FLUENTMAIL_SMTP_PASSWORD') ? FLUENTMAIL_SMTP_PASSWORD : '';
+            $bound = static::matchesWpConfigEndpoint($settings);
+            $settings['username'] = $bound && defined('FLUENTMAIL_SMTP_USERNAME') ? FLUENTMAIL_SMTP_USERNAME : '';
+            $settings['password'] = $bound && defined('FLUENTMAIL_SMTP_PASSWORD') ? FLUENTMAIL_SMTP_PASSWORD : '';
         }
 
         $this->settings = $settings;
 
         return $this;
+    }
+
+    /**
+     * The connection security as PHPMailer understands it: "ssl", "tls" or "none".
+     *
+     * PHPMailer acts only on the exact lower-case strings "ssl" and "tls". A stored
+     * "TLS" would otherwise send the login in clear text, while
+     * SecretMasker::smtpSecurityLevel(), which reads it case-insensitively, rates
+     * it as encrypted and lets the saved password be reused. Reading it here the
+     * same way keeps both in step; any other value means no encryption.
+     *
+     * @param mixed $encryption
+     * @return string
+     */
+    public static function normalizeEncryption($encryption)
+    {
+        $encryption = is_scalar($encryption) ? strtolower(trim((string) $encryption)) : '';
+
+        return in_array($encryption, ['ssl', 'tls'], true) ? $encryption : 'none';
+    }
+
+    public static function wpConfigEndpointMismatches($settings)
+    {
+        $mismatches = [];
+
+        if (defined('FLUENTMAIL_SMTP_HOST')) {
+            $host = strtolower(trim((string)Arr::get($settings, 'host')));
+
+            if ($host !== strtolower(trim((string)FLUENTMAIL_SMTP_HOST))) {
+                $mismatches[] = 'host';
+            }
+        }
+
+        if (defined('FLUENTMAIL_SMTP_PORT')) {
+            if (trim((string)Arr::get($settings, 'port')) !== trim((string)FLUENTMAIL_SMTP_PORT)) {
+                $mismatches[] = 'port';
+            }
+        }
+
+        return $mismatches;
+    }
+
+    public static function matchesWpConfigEndpoint($settings)
+    {
+        return !static::wpConfigEndpointMismatches($settings);
     }
 }

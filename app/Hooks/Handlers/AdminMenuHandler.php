@@ -271,7 +271,7 @@ class AdminMenuHandler
          * bundled library, so it cannot drift.
          */
         wp_enqueue_script(
-            'dompurify',
+            'fluent_mail_dompurify',
             fluentMailMix('libs/purify/purify.min.js'),
             [],
             fluentMailAssetVersion('libs/purify/purify.min.js')
@@ -353,7 +353,7 @@ class AdminMenuHandler
         wp_enqueue_script(
             'fluent_mail_admin_app',
             fluentMailMix('admin/js/fluent-mail-admin-app.js'),
-            ['fluent_mail_admin_app_boot'],
+            ['fluent_mail_admin_app_boot', 'fluent_mail_dompurify'],
             fluentMailAssetVersion('admin/js/fluent-mail-admin-app.js'),
             true
         );
@@ -448,7 +448,7 @@ class AdminMenuHandler
             return;
         }
 
-        $misc = $this->app->make(Manager::class)->getConfig('misc');
+        $misc = Arr::get(fluentMailGetSettings(), 'misc', []);
 
         if ((!empty($misc['simulate_emails']) && $misc['simulate_emails'] == 'yes') || (defined('FLUENTMAIL_SIMULATE_EMAILS') && FLUENTMAIL_SIMULATE_EMAILS)) {
             $args = [
@@ -459,7 +459,11 @@ class AdminMenuHandler
                 'meta'   => false
             ];
 
-            echo '<style>li#wp-admin-bar-fluentsmtp_simulated a {background: red; color: white;}</style>';
+            /*
+             * wp-admin's own error red rather than pure #f00: white on #f00 is 4.0:1,
+             * under the 4.5:1 a label needs; white on #b32d2e is 6.1:1.
+             */
+            echo '<style>li#wp-admin-bar-fluentsmtp_simulated a {background: #b32d2e; color: #fff;}</style>';
 
             $adminBar->add_node($args);
         }
@@ -569,7 +573,7 @@ class AdminMenuHandler
         ];
         ob_start();
         ?>
-        <table class="fsmtp_dash_table wp-list-table widefat fixed striped">
+        <table class="fsmtp_dash_table widefat fixed striped">
             <thead>
             <tr>
                 <th><?php esc_html_e('Period', 'fluent-smtp'); ?></th>

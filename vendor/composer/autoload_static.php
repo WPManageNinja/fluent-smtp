@@ -6,15 +6,7 @@ namespace Composer\Autoload;
 
 class ComposerStaticInit9b719a7d374be78de74c2068943692fe
 {
-    public static $files = array (
-        '9b38cf48e83f5d8f60375221cd213eee' => __DIR__ . '/..' . '/phpstan/phpstan/bootstrap.php',
-    );
-
     public static $prefixLengthsPsr4 = array (
-        'S' =>
-        array (
-            'SzepeViktor\\PHPStan\\WordPress\\' => 30,
-        ),
         'F' =>
         array (
             'FluentMail\\Includes\\' => 20,
@@ -23,10 +15,6 @@ class ComposerStaticInit9b719a7d374be78de74c2068943692fe
     );
 
     public static $prefixDirsPsr4 = array (
-        'SzepeViktor\\PHPStan\\WordPress\\' =>
-        array (
-            0 => __DIR__ . '/..' . '/szepeviktor/phpstan-wordpress/src',
-        ),
         'FluentMail\\Includes\\' =>
         array (
             0 => __DIR__ . '/../..' . '/includes',
@@ -45,7 +33,6 @@ class ComposerStaticInit9b719a7d374be78de74c2068943692fe
         'FluentMail\\App\\Hooks\\Handlers\\BulkSendSessionHandler' => __DIR__ . '/../..' . '/app/Hooks/Handlers/BulkSendSessionHandler.php',
         'FluentMail\\App\\Hooks\\Handlers\\ExceptionHandler' => __DIR__ . '/../..' . '/app/Hooks/Handlers/ExceptionHandler.php',
         'FluentMail\\App\\Hooks\\Handlers\\InitializeSiteHandler' => __DIR__ . '/../..' . '/app/Hooks/Handlers/InitializeSiteHandler.php',
-        'FluentMail\\App\\Hooks\\Handlers\\ProviderValidator' => __DIR__ . '/../..' . '/app/Hooks/Handlers/ProviderValidator.php',
         'FluentMail\\App\\Hooks\\Handlers\\SchedulerHandler' => __DIR__ . '/../..' . '/app/Hooks/Handlers/SchedulerHandler.php',
         'FluentMail\\App\\Http\\Controllers\\Controller' => __DIR__ . '/../..' . '/app/Http/Controllers/Controller.php',
         'FluentMail\\App\\Http\\Controllers\\DashboardController' => __DIR__ . '/../..' . '/app/Http/Controllers/DashboardController.php',
@@ -61,6 +48,7 @@ class ComposerStaticInit9b719a7d374be78de74c2068943692fe
         'FluentMail\\App\\Models\\Traits\\SendTestEmailTrait' => __DIR__ . '/../..' . '/app/Models/Traits/SendTestEmailTrait.php',
         'FluentMail\\App\\Services\\CliHandler' => __DIR__ . '/../..' . '/app/Services/CliHandler.php',
         'FluentMail\\App\\Services\\ConnectionHealth' => __DIR__ . '/../..' . '/app/Services/ConnectionHealth.php',
+        'FluentMail\\App\\Services\\ConnectionSaver' => __DIR__ . '/../..' . '/app/Services/ConnectionSaver.php',
         'FluentMail\\App\\Services\\Converter' => __DIR__ . '/../..' . '/app/Services/Converter.php',
         'FluentMail\\App\\Services\\DB\\AliasFacade' => __DIR__ . '/../..' . '/app/Services/DB/AliasFacade.php',
         'FluentMail\\App\\Services\\DB\\Connection' => __DIR__ . '/../..' . '/app/Services/DB/Connection.php',
@@ -87,7 +75,6 @@ class ComposerStaticInit9b719a7d374be78de74c2068943692fe
         'FluentMail\\App\\Services\\Mailer\\Providers\\AmazonSes\\SimpleEmailService' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/AmazonSes/SimpleEmailService.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\AmazonSes\\SimpleEmailServiceMessage' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/AmazonSes/SimpleEmailServiceMessage.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\AmazonSes\\SimpleEmailServiceRequest' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/AmazonSes/SimpleEmailServiceRequest.php',
-        'FluentMail\\App\\Services\\Mailer\\Providers\\AmazonSes\\Validator' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/AmazonSes/Validator.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\AmazonSes\\ValidatorTrait' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/AmazonSes/ValidatorTrait.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\Cloudflare\\Handler' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/Cloudflare/Handler.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\Cloudflare\\ValidatorTrait' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/Cloudflare/ValidatorTrait.php',
@@ -112,13 +99,12 @@ class ComposerStaticInit9b719a7d374be78de74c2068943692fe
         'FluentMail\\App\\Services\\Mailer\\Providers\\Smtp2Go\\Handler' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/Smtp2Go/Handler.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\Smtp2Go\\ValidatorTrait' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/Smtp2Go/ValidatorTrait.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\Smtp\\Handler' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/Smtp/Handler.php',
+        'FluentMail\\App\\Services\\Mailer\\Providers\\Smtp\\ServerReplies' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/Smtp/ServerReplies.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\Smtp\\ValidatorTrait' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/Smtp/ValidatorTrait.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\SparkPost\\Handler' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/SparkPost/Handler.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\SparkPost\\ValidatorTrait' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/SparkPost/ValidatorTrait.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\ToSend\\Handler' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/ToSend/Handler.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\ToSend\\ValidatorTrait' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/ToSend/ValidatorTrait.php',
-        'FluentMail\\App\\Services\\Mailer\\Providers\\TransMail\\Handler' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/TransMail/Handler.php',
-        'FluentMail\\App\\Services\\Mailer\\Providers\\TransMail\\ValidatorTrait' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/TransMail/ValidatorTrait.php',
         'FluentMail\\App\\Services\\Mailer\\ValidatorTrait' => __DIR__ . '/../..' . '/app/Services/Mailer/ValidatorTrait.php',
         'FluentMail\\App\\Services\\MicrosoftTokenTransport' => __DIR__ . '/../..' . '/app/Services/MicrosoftTokenTransport.php',
         'FluentMail\\App\\Services\\NotificationHelper' => __DIR__ . '/../..' . '/app/Services/NotificationHelper.php',
@@ -152,21 +138,6 @@ class ComposerStaticInit9b719a7d374be78de74c2068943692fe
         'FluentMail\\Includes\\Support\\Str' => __DIR__ . '/../..' . '/includes/Support/Str.php',
         'FluentMail\\Includes\\Support\\ValidationException' => __DIR__ . '/../..' . '/includes/Support/ValidationException.php',
         'FluentMail\\Includes\\View\\View' => __DIR__ . '/../..' . '/includes/View/View.php',
-        'SzepeViktor\\PHPStan\\WordPress\\ApplyFiltersDynamicFunctionReturnTypeExtension' => __DIR__ . '/..' . '/szepeviktor/phpstan-wordpress/src/ApplyFiltersDynamicFunctionReturnTypeExtension.php',
-        'SzepeViktor\\PHPStan\\WordPress\\AssertWpErrorTypeSpecifyingExtension' => __DIR__ . '/..' . '/szepeviktor/phpstan-wordpress/src/AssertWpErrorTypeSpecifyingExtension.php',
-        'SzepeViktor\\PHPStan\\WordPress\\EscSqlDynamicFunctionReturnTypeExtension' => __DIR__ . '/..' . '/szepeviktor/phpstan-wordpress/src/EscSqlDynamicFunctionReturnTypeExtension.php',
-        'SzepeViktor\\PHPStan\\WordPress\\HookCallbackRule' => __DIR__ . '/..' . '/szepeviktor/phpstan-wordpress/src/HookCallbackRule.php',
-        'SzepeViktor\\PHPStan\\WordPress\\HookDocBlock' => __DIR__ . '/..' . '/szepeviktor/phpstan-wordpress/src/HookDocBlock.php',
-        'SzepeViktor\\PHPStan\\WordPress\\HookDocsRule' => __DIR__ . '/..' . '/szepeviktor/phpstan-wordpress/src/HookDocsRule.php',
-        'SzepeViktor\\PHPStan\\WordPress\\HookDocsVisitor' => __DIR__ . '/..' . '/szepeviktor/phpstan-wordpress/src/HookDocsVisitor.php',
-        'SzepeViktor\\PHPStan\\WordPress\\NormalizeWhitespaceDynamicFunctionReturnTypeExtension' => __DIR__ . '/..' . '/szepeviktor/phpstan-wordpress/src/NormalizeWhitespaceDynamicFunctionReturnTypeExtension.php',
-        'SzepeViktor\\PHPStan\\WordPress\\NormalizedArguments' => __DIR__ . '/..' . '/szepeviktor/phpstan-wordpress/src/NormalizedArguments.php',
-        'SzepeViktor\\PHPStan\\WordPress\\ShortcodeAttsDynamicFunctionReturnTypeExtension' => __DIR__ . '/..' . '/szepeviktor/phpstan-wordpress/src/ShortcodeAttsDynamicFunctionReturnTypeExtension.php',
-        'SzepeViktor\\PHPStan\\WordPress\\SlashitFunctionsDynamicFunctionReturnTypeExtension' => __DIR__ . '/..' . '/szepeviktor/phpstan-wordpress/src/SlashitFunctionsDynamicFunctionReturnTypeExtension.php',
-        'SzepeViktor\\PHPStan\\WordPress\\StripslashesFromStringsOnlyDynamicFunctionReturnTypeExtension' => __DIR__ . '/..' . '/szepeviktor/phpstan-wordpress/src/StripslashesFromStringsOnlyDynamicFunctionReturnTypeExtension.php',
-        'SzepeViktor\\PHPStan\\WordPress\\WpConstantFetchRule' => __DIR__ . '/..' . '/szepeviktor/phpstan-wordpress/src/WpConstantFetchRule.php',
-        'SzepeViktor\\PHPStan\\WordPress\\WpParseUrlFunctionDynamicReturnTypeExtension' => __DIR__ . '/..' . '/szepeviktor/phpstan-wordpress/src/WpParseUrlFunctionDynamicReturnTypeExtension.php',
-        'SzepeViktor\\PHPStan\\WordPress\\WpSlashDynamicFunctionReturnTypeExtension' => __DIR__ . '/..' . '/szepeviktor/phpstan-wordpress/src/WpSlashDynamicFunctionReturnTypeExtension.php',
     );
 
     public static function getInitializer(ClassLoader $loader)

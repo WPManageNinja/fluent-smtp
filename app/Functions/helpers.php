@@ -136,7 +136,7 @@ if (!function_exists('fluentMailIsListedSenderEmail')) {
         if (!$settings) {
             return false;
         }
-        return !empty($settings['mappings'][$email]);
+        return !!\FluentMail\App\Models\Settings::findMappingKey(\FluentMail\Includes\Support\Arr::get($settings, 'mappings', []), $email);
     }
 }
 
@@ -224,8 +224,9 @@ if (!function_exists('fluentMailGetProvider')) {
 
         $connection = false;
 
-        if (isset($mappings[$fromEmail])) {
-            $connectionId = $mappings[$fromEmail];
+        $connectionId = \FluentMail\App\Models\Settings::findMappingKey($mappings, $fromEmail);
+
+        if ($connectionId) {
             $connections = $manager->getSettings('connections');
             if (isset($connections[$connectionId])) {
                 $connection = $connections[$connectionId]['provider_settings'];
@@ -241,7 +242,7 @@ if (!function_exists('fluentMailGetProvider')) {
 
         if ($connection) {
             $factory = fluentMail(Factory::class);
-            $driver = $factory->make($connection['provider']);
+            $driver = clone $factory->make($connection['provider']);
             $driver->setSettings($connection);
             $providers[$fromEmail] = $driver;
         } else {
@@ -263,11 +264,11 @@ if (!function_exists('fluentMailSesConnection')) {
     {
         static $drivers = [];
 
-        if (isset($drivers[$connection['sender_email']])) {
+        $region = SimpleEmailService::regionToHost($connection['region'] ?? null);
+
+        if ($region !== '' && isset($drivers[$connection['sender_email']])) {
             return $drivers[$connection['sender_email']];
         }
-
-        $region = SimpleEmailService::regionToHost($connection['region']);
 
         $ses = new SimpleEmailService(
             $connection['access_key'],
@@ -275,6 +276,10 @@ if (!function_exists('fluentMailSesConnection')) {
             $region,
             false
         );
+
+        if ($region === '') {
+            return $ses;
+        }
 
         $drivers[$connection['sender_email']] = $ses;
 
@@ -298,9 +303,16 @@ if (!function_exists('fluentMailSend')) {
      * `<img src="cid:0" alt="Logo">`
      * `<img src="cid:my-image" alt="Image">`
      *
-     * Note: embedded images are applied to the PHPMailer instance, so they work on
-     * SMTP connections. Providers that send over their own HTTP API build their
-     * payload separately and currently ignore embeds.
+     * Note: embedded images go out inline on SMTP, Amazon SES, Gmail, Outlook,
+     * SendGrid, Mailgun, Postmark, SparkPost, SMTP2GO, Cloudflare and toSend. Brevo and
+     * Elastic Email have no inline field, but embed an image whose file name is
+     * the HTML's cid (undocumented). Where the cid cannot be a file name, such as
+     * "abc@example.com", the handler gives the image a name like inline-1.png and
+     * edits the HTML in its request to match, for img tags with a quoted src;
+     * Brevo does this for every image whose cid is not already its file name.
+     * Mailgun and SMTP2GO name an inline part by its cid, so they do the same for
+     * such a cid, and send one they cannot rename as a normal attachment.
+     * PepiPost delivers an embedded image as a normal attachment.
      *
      * @since 6.9.0 The `$embeds` parameter was added, matching WP core.
      *
@@ -997,6 +1009,48 @@ if (!function_exists('fluentMailSetSettings')) {
         fluentMailGetSettings([], false);
 
         return $result;
+    }
+}
+
+if (!function_exists('fluentMailSaveConnection')) {
+    /**
+     * Saves a connection the way the "Save Connection Settings" button does: the fields are
+     * sanitized and validated, the connection is checked with the provider, and it is stored
+     * with the senders it may send as. For code that offers its own settings screen.
+     *
+     * Credentials are stored encrypted as usual. Pass them in plain text: a masked value
+     * from the admin screen is not resolved here.
+     *
+     * Example:
+     *     $key = fluentMailSaveConnection([
+     *         'provider'     => 'smtp',
+     *         'sender_email' => 'hello@example.com',
+     *         'sender_name'  => 'Example',
+     *         'host'         => 'smtp.example.com',
+     *         'port'         => '587',
+     *         'encryption'   => 'tls',
+     *         'auth'         => 'yes',
+     *         'username'     => 'hello@example.com',
+     *         'password'     => '...',
+     *     ]);
+     *
+     * @param array  $connection    The connection fields. 'provider' is a key from the providers
+     *                              config (smtp, ses, mailgun, sendgrid, postmark, ...); the other
+     *                              fields are that provider's settings form fields.
+     * @param string $connectionKey The key of the connection to replace; empty to add one.
+     * @return string|WP_Error The key the connection is stored under, or the reason it was not
+     *                         saved: code 'validation_failed' with the errors by field as data,
+     *                         else 'connection_failed' with the provider's message.
+     */
+    function fluentMailSaveConnection(array $connection, $connectionKey = '')
+    {
+        try {
+            return \FluentMail\App\Services\ConnectionSaver::save($connection, (string) $connectionKey);
+        } catch (\FluentMail\Includes\Support\ValidationException $e) {
+            return new \WP_Error('validation_failed', $e->getMessage(), $e->errors());
+        } catch (\Exception $e) {
+            return new \WP_Error('connection_failed', $e->getMessage());
+        }
     }
 }
 

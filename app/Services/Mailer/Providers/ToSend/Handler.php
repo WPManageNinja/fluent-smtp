@@ -3,6 +3,7 @@
 namespace FluentMail\App\Services\Mailer\Providers\ToSend;
 
 use FluentMail\Includes\Support\Arr;
+use FluentMail\App\Models\Settings;
 use FluentMail\App\Services\Mailer\BaseHandler;
 
 class Handler extends BaseHandler
@@ -70,11 +71,11 @@ class Handler extends BaseHandler
          * repeated header name, so the last occurrence wins; this matches the
          * Cloudflare handler, which builds the same shape.
          */
-        $customHeaders = $this->phpMailer->getCustomHeaders();
+        $customHeaders = $this->getCustomHeaderList();
         if (!empty($customHeaders)) {
             $headers = [];
             foreach ($customHeaders as $header) {
-                $headers[$header[0]] = $header[1];
+                $headers[$header['key']] = $header['value'];
             }
             if (!empty($headers)) {
                 $body['headers'] = $headers;
@@ -108,7 +109,7 @@ class Handler extends BaseHandler
     public function getFrom()
     {
         $fromEmail = $this->phpMailer->From;
-        if ($this->isForcedEmail() && !fluentMailIsListedSenderEmail($fromEmail)) {
+        if ($this->isForcedEmail() && !$this->isOwnSender($fromEmail)) {
             $fromEmail = $this->getSetting('sender_email');
         }
 
@@ -192,40 +193,90 @@ class Handler extends BaseHandler
         return array_values(array_filter($emails));
     }
 
+    /**
+     * The attachments for toSend's `attachments` field.
+     *
+     * An embedded image carries its cid as `content_id`, which makes toSend send
+     * it inline with that Content-ID, so the HTML's `cid:` reference shows it.
+     * toSend keeps the cid apart from the file name, so no renaming is needed.
+     */
     protected function getAttachments()
     {
         $attachments = [];
+        $rows = $this->getParam('attachments');
+        $contentIds = self::inlineContentIds($rows);
 
-        foreach ($this->getParam('attachments') as $attachment) {
-            $file = false;
-
+        foreach ($rows as $key => $attachment) {
             try {
-                if (is_file($attachment[0]) && is_readable($attachment[0])) {
-                    $fileName = $this->getAttachmentName($attachment);
-                    $file = file_get_contents($attachment[0]);
-                    $mimeType = mime_content_type($attachment[0]);
-                    $filetype = str_replace(';', '', trim($mimeType));
-                }
+                $file = self::attachmentContent($attachment);
             } catch (\Exception $e) {
-                $file = false;
-            }
-
-            if ($file === false) {
+                $this->logAttachmentFailure('ToSend', $e);
                 continue;
             }
 
-            $chunkSize = 76;
-            $file = base64_encode($file);
-            $file = trim(chunk_split($file, $chunkSize, "\n"));
-
-            $attachments[] = [
-                'type'    => $filetype,
-                'name'    => $fileName,
-                'content' => $file
+            $row = [
+                'type'    => self::toSendType(self::attachmentType($attachment)),
+                // toSend writes the name into name="..." and filename="..." unescaped.
+                'name'    => str_replace('"', '', self::attachmentName($attachment)),
+                // One line: toSend wraps it at 76 itself, counting any \n we add, which
+                // left bare LFs and uneven lines in the MIME it builds.
+                'content' => base64_encode($file)
             ];
+
+            $contentId = self::toSendContentId($attachment, isset($contentIds[$key]) ? $contentIds[$key] : '');
+
+            // A string compare: "0" is a valid cid (WordPress's list-keyed $embeds use cid:0).
+            if ($contentId !== '') {
+                $row['content_id'] = $contentId;
+            }
+
+            $attachments[] = $row;
         }
 
         return $attachments;
+    }
+
+    /**
+     * The cid to send as `content_id`, or '' to send the part as a normal attachment.
+     *
+     * The cid must be exactly the one the HTML uses: inlineContentIds() removes
+     * quotes and angle brackets, so a cid it changed is not sent, or the HTML's
+     * cid: would point at nothing. toSend refuses the whole email (422) for a
+     * content_id outside 1-250 printable ASCII characters, or holding < > " or a
+     * backslash, so such a cid is not sent either.
+     *
+     * @param array  $attachment One row of PHPMailer::getAttachments()
+     * @param string $contentId  Its cid from inlineContentIds(), '' for none.
+     * @return string
+     */
+    protected static function toSendContentId($attachment, $contentId)
+    {
+        $contentId = (string) $contentId;
+        // Compared untrimmed: any change, even trimmed spaces, means the HTML's cid differs.
+        $original = isset($attachment[7]) && is_scalar($attachment[7]) ? (string) $attachment[7] : '';
+
+        if ($contentId === '' || $original !== $contentId) {
+            return '';
+        }
+
+        if (!preg_match('/^[\x21-\x7E]{1,250}$/', $contentId) || preg_match('/[<>"\\\\]/', $contentId)) {
+            return '';
+        }
+
+        return $contentId;
+    }
+
+    /**
+     * toSend allow-lists the MIME type and refuses the non-standard spellings of JPEG.
+     *
+     * @param string $type
+     * @return string
+     */
+    protected static function toSendType($type)
+    {
+        $type = strtolower((string) $type);
+
+        return in_array($type, ['image/jpg', 'image/pjpeg'], true) ? 'image/jpeg' : $type;
     }
 
     protected function getRequestHeaders()
@@ -296,7 +347,8 @@ class Handler extends BaseHandler
             $errno = curl_errno(self::$curlHandle);
             $error = curl_error(self::$curlHandle);
 
-            curl_close(self::$curlHandle);
+            // Dropping the only reference frees the handle (curl_close() is
+            // deprecated in PHP 8.5).
             self::$curlHandle = null;
 
             return new \WP_Error('curl_' . $errno, $error ?: __('cURL request failed', 'fluent-smtp'), [$error]);
@@ -400,18 +452,17 @@ class Handler extends BaseHandler
         if (is_wp_error($stats)) {
             return new \WP_Error(422, __('Unable to verify the connection details. Please check the API Key.', 'fluent-smtp'));
         }
-        $verifiedDomains = (array) Arr::get($stats, 'verified_domains', []);
-        $emailDomain = explode('@', $email);
-        $emailDomain = $emailDomain[1];
+        $verifiedDomains = array_map('strtolower', (array) Arr::get($stats, 'verified_domains', []));
+        $emailDomain = substr((string) strrchr($email, '@'), 1);
 
-        if (!in_array($emailDomain, $verifiedDomains)) {
+        if (!$emailDomain || !in_array(strtolower($emailDomain), $verifiedDomains, true)) {
             return new \WP_Error(422, __('Use an email address on a domain you have verified.', 'fluent-smtp'));
         }
 
         $settings = fluentMailGetSettings();
         $mappings = Arr::get($settings, 'mappings', []);
 
-        if (isset($mappings[$email])) {
+        if (Settings::findMappingKey($mappings, $email)) {
             return new \WP_Error(422, __('Email address already exists with another connection. Please choose a different email.', 'fluent-smtp'));
         }
 

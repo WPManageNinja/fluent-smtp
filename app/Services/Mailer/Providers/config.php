@@ -82,6 +82,7 @@ return [
                 'eu-west-3'      => __('Europe (Paris)', 'fluent-smtp'),
                 'eu-central-1'   => __('EU (Frankfurt)', 'fluent-smtp'),
                 'eu-south-1'     => __('Europe (Milan)', 'fluent-smtp'),
+                'eu-south-2'     => __('Europe (Spain)', 'fluent-smtp'),
                 'eu-north-1'     => __('Europe (Stockholm)', 'fluent-smtp'),
                 'eu-central-2'   => __('Europe (Zurich)', 'fluent-smtp'),
                 'eusc-de-east-1' => __('EU Sovereign Cloud (Germany, Brandenburg)', 'fluent-smtp'),
@@ -92,9 +93,14 @@ return [
                 'ap-northeast-2' => __('Asia Pacific (Seoul)', 'fluent-smtp'),
                 'ap-southeast-1' => __('Asia Pacific (Singapore)', 'fluent-smtp'),
                 'ap-southeast-2' => __('Asia Pacific (Sydney)', 'fluent-smtp'),
+                'ap-southeast-4' => __('Asia Pacific (Melbourne)', 'fluent-smtp'),
                 'ap-northeast-1' => __('Asia Pacific (Tokyo)', 'fluent-smtp'),
                 'ap-northeast-3' => __('Asia Pacific (Osaka)', 'fluent-smtp'),
+                'ap-east-2'      => __('Asia Pacific (Taipei)', 'fluent-smtp'),
+                'ap-southeast-6' => __('Asia Pacific (New Zealand)', 'fluent-smtp'),
+                'ap-southeast-7' => __('Asia Pacific (Thailand)', 'fluent-smtp'),
                 'sa-east-1'      => __('South America (São Paulo)', 'fluent-smtp'),
+                'mx-central-1'   => __('Mexico (Central)', 'fluent-smtp'),
                 'me-south-1'     => __('Middle East (Bahrain)', 'fluent-smtp'),
                 'me-central-1'   => __('Middle East (UAE)', 'fluent-smtp'),
                 'il-central-1'   => __('Israel (Tel Aviv)', 'fluent-smtp'),
@@ -132,7 +138,8 @@ return [
                 'sender_email'    => '',
                 'force_from_name' => 'no',
                 'api_key'         => '',
-                'key_store'       => 'db'
+                'key_store'       => 'db',
+                'region'          => 'global'
             ],
             'note'     => '<a href="https://fluentsmtp.com/docs/set-up-the-sendgrid-driver-in-fluent-smtp/" target="_blank" rel="noopener">' . __('Read the documentation', 'fluent-smtp') . '</a>' . __(' for how to configure SendGrid with FluentSMTP.', 'fluent-smtp')
         ],

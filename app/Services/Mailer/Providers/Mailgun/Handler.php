@@ -40,19 +40,20 @@ class Handler extends BaseHandler
     {
         $content_type = $this->getHeader('content-type');
         $body = [
-            'from'           => $this->getFrom(),
-            'subject'        => $this->getSubject(),
-            'h:X-Mailer'     => 'FluentMail - Mailgun',
-            'h:Content-Type' => $content_type
+            'from'       => $this->getFrom(),
+            'subject'    => $this->getSubject(),
+            'h:X-Mailer' => 'FluentMail - Mailgun'
         ];
 
-        if (stripos($content_type, 'html') === false) {
-            $body['text'] = $this->getBody();
-        } else if ($content_type == 'multipart/alternative') {
+        if (strtolower($content_type) == 'multipart/alternative') {
             $body['html'] = $this->getBody();
-            $body['text'] = $this->phpMailer->AltBody;
+            if ((string)$this->phpMailer->AltBody !== '') {
+                $body['text'] = $this->phpMailer->AltBody;
+            }
+        } else if (stripos($content_type, 'html') !== false) {
+            $body['html'] = $this->getBody();
         } else {
-            $body['html'] = $this->getBody();
+            $body['text'] = $this->getBody();
         }
 
         if ($replyTo = $this->getReplyTo()) {
@@ -69,7 +70,7 @@ class Handler extends BaseHandler
             $body = array_merge($body, $recipients);
         }
 
-        foreach ($this->getParam('custom_headers') as $header) {
+        foreach ($this->getCustomHeaderList() as $header) {
             $key = trim($header['key']);
             $body['h:' . $key] = trim($header['value']);
         }
@@ -173,29 +174,47 @@ class Handler extends BaseHandler
         $data = [];
         $payload = '';
         $attachments = $this->attributes['attachments'];
+        $contentIds = self::inlineContentIds($attachments);
+        $html = isset($params['body']['html']) ? (string) $params['body']['html'] : '';
 
-        foreach ($attachments as $attachment) {
-            $file = false;
-            $fileName = null;
+        // Mailgun uses an "inline" part's filename as its Content-ID and types the
+        // part from that name, ignoring the type sent: an image under the cid
+        // "abc@example.com" goes out as a Windows program and Gmail refuses it.
+        // Such an image gets a name like inline-1.png and the HTML is pointed at it.
+        $inlineNames = self::inlineNamesForUnsafeCids($attachments, $html);
 
+        foreach ($attachments as $index => $attachment) {
             try {
-                // Use secure file reading with path traversal protection
-                $file = $this->secureFileRead($attachment[0]);
-                $fileName = $this->getAttachmentName($attachment);
+                $file = self::attachmentContent($attachment);
             } catch (\Exception $e) {
-                // Log error and skip this attachment
                 $this->logAttachmentFailure('Mailgun', $e);
-                $file = false;
+                continue;
             }
 
-            if ($file === false) {
-                continue;
+            $contentId = $contentIds[$index];
+            $name = self::attachmentName($attachment);
+            $inline = $contentId !== '';
+
+            if (isset($inlineNames[$index])) {
+                $name = $inlineNames[$index]['name'];
+            } elseif ($inline && self::isImageAttachment($attachment, $name) && !self::canNameByCid($contentId, $attachment, $name)) {
+                // Not shown by a quoted src, so it cannot be renamed: it goes as a
+                // normal attachment under its real name rather than be typed from the cid.
+                $inline = false;
+            } elseif ($inline) {
+                $name = $contentId;
             }
 
             $data[] = [
                 'content' => $file,
-                'name'    => $fileName,
+                'name'    => $name,
+                'type'    => self::attachmentType($attachment),
+                'inline'  => $inline,
             ];
+        }
+
+        if ($inlineNames) {
+            $params['body']['html'] = self::pointHtmlAtInlineNames($html, $inlineNames, array_column($data, 'name'));
         }
 
         if (!empty($data)) {
@@ -222,7 +241,11 @@ class Handler extends BaseHandler
             foreach ($data as $key => $attachment) {
                 $payload .= '--' . $boundary;
                 $payload .= "\r\n";
-                $payload .= 'Content-Disposition: form-data; name="attachment[' . $key . ']"; filename="' . $attachment['name'] . '"' . "\r\n\r\n";
+                // Inline parts use Mailgun's documented "inline" field; the type is
+                // sent because a cid such as "logo" or "0" has no extension to go by.
+                $field = $attachment['inline'] ? 'inline' : 'attachment[' . $key . ']';
+                $payload .= 'Content-Disposition: form-data; name="' . $field . '"; filename="' . $attachment['name'] . '"' . "\r\n";
+                $payload .= 'Content-Type: ' . $attachment['type'] . "\r\n\r\n";
                 $payload .= $attachment['content'];
                 $payload .= "\r\n";
             }
@@ -232,8 +255,6 @@ class Handler extends BaseHandler
             $params['body'] = $payload;
 
             $params['headers']['Content-Type'] = 'multipart/form-data; boundary=' . $boundary;
-
-            $this->attributes['headers']['content-type'] = 'multipart/form-data';
         }
 
         return $params;

@@ -47,31 +47,39 @@ class Handler extends BaseHandler
             'isTransactional' => ($this->getSetting('mail_type') == 'transactional') ? true : false
         ];
 
-        if ($this->phpMailer->ContentType == 'text/html') {
+        $contentType = $this->getHeader('content-type');
+
+        if ($contentType == 'text/html') {
             $postData['bodyHtml'] = $this->getBody();
-        } else if ($this->phpMailer->ContentType == 'multipart/alternative') {
+        } else if ($contentType == 'multipart/alternative') {
             $postData['bodyHtml'] = $this->getBody();
             $postData['bodyText'] = $this->phpMailer->AltBody;
         } else {
             $postData['bodyText'] = $this->getBody();
         }
 
-        foreach ($this->getParam('custom_headers') as $header) {
+        foreach ($this->getCustomHeaderList() as $header) {
             $key = trim($header['key']);
             $postData['headers_' . $key] = $key . ': ' . trim($header['value']);
         }
 
+        $parts = $this->attachmentParts($postData['bodyHtml']);
+        $postData['bodyHtml'] = $parts['html'];
+
         $this->parseAllPostData($postData);
-        $this->setAttachments();
+        $this->setAttachments($parts['files']);
+        unset($parts); // the request body now holds the file contents
         $this->postbody[] = '--' . $this->boundary . '--';
 
         $actualData = implode('', $this->postbody);
 
         try {
-            $response = wp_remote_post($this->url . 'email/send?apikey=' . $this->getSetting('api_key'), array(
+            // The key goes in a header, never the URL: URLs end up in server, proxy and HTTP-logging plugin logs.
+            $response = wp_remote_post($this->url . 'email/send', array(
                     'method'  => 'POST',
                     'headers' => array(
-                        'content-type' => 'multipart/form-data; boundary=' . $this->boundary
+                        'content-type'          => 'multipart/form-data; boundary=' . $this->boundary,
+                        'X-ElasticEmail-ApiKey' => $this->getSetting('api_key')
                     ),
                     'body'    => $actualData
                 )
@@ -221,57 +229,84 @@ class Handler extends BaseHandler
         return $this->getParam('message');
     }
 
-    protected function setAttachments()
+    /**
+     * The attachments as they go to Elastic Email, read first so the HTML is only
+     * pointed at images really sent. Elastic Email has no inline field, but embeds
+     * an attachment whose file name is a src's cid (undocumented, seen in live
+     * sends). An image whose cid can be its name keeps it; one whose cid cannot
+     * gets a generated name and the request's HTML is pointed at it; anything
+     * else keeps its real name.
+     *
+     * @param string $html The HTML being sent, '' for a plain-text email.
+     * @return array ['html' => string, 'files' => array of [name, type, content, index]]
+     */
+    protected function attachmentParts($html)
     {
-        $rawAttachments = $this->getParam('attachments');
+        $attachments = (array) $this->getParam('attachments');
+        $files = [];
 
-        if (empty($rawAttachments) === true) {
-            return false;
+        if (!$attachments) {
+            return ['html' => $html, 'files' => $files];
         }
 
-        foreach ($rawAttachments as $i => $attpath) {
-            if (empty($attpath) === true) {
+        $contentIds = self::inlineContentIds($attachments);
+        $inlineNames = self::inlineNamesForUnsafeCids($attachments, $html);
+
+        foreach ($attachments as $i => $attachment) {
+            if (empty($attachment) === true) {
                 continue;
             }
 
-            if (!is_readable($attpath[0]) || !is_file($attpath[0])) {
+            try {
+                $content = self::attachmentContent($attachment);
+            } catch (\Exception $e) {
+                $this->logAttachmentFailure('ElasticMail', $e);
                 continue;
             }
 
-            //Extracting the file name
-            $fname = $this->getAttachmentName($attpath);
+            $name = self::attachmentName($attachment);
 
-            $mimeType = 'application/octet-stream'; // Default
-            if (function_exists('mime_content_type')) {
-                $detectedMime = mime_content_type($attpath[0]);
-                if ($detectedMime !== false) {
-                    $mimeType = $detectedMime;
-                }
-            } elseif (function_exists('finfo_file')) {
-                $finfo = finfo_open(FILEINFO_MIME_TYPE);
-                $detectedMime = finfo_file($finfo, $attpath[0]);
-                finfo_close($finfo);
-                if ($detectedMime !== false) {
-                    $mimeType = $detectedMime;
-                }
+            if (isset($inlineNames[$i])) {
+                $name = $inlineNames[$i]['name'];
+            } elseif (self::canNameByCid($contentIds[$i], $attachment, $name) && self::isShownBySrc($contentIds[$i], $html)) {
+                $name = $contentIds[$i];
             }
 
-            // Add boundary and headers for attachment
+            $files[] = ['name' => $name, 'type' => self::attachmentType($attachment), 'content' => $content, 'index' => $i];
+        }
+
+        if ($inlineNames) {
+            $html = self::pointHtmlAtInlineNames($html, $inlineNames, array_column($files, 'name'));
+        }
+
+        return ['html' => $html, 'files' => $files];
+    }
+
+    /**
+     * Whether a src uses this cid, quoted or not.
+     *
+     * @param string $cid
+     * @param string $html
+     * @return bool
+     */
+    protected static function isShownBySrc($cid, $html)
+    {
+        return $cid !== '' && (bool) preg_match('/\ssrc\s*=\s*["\']?cid:(?-i:' . preg_quote($cid, '/') . ')["\'\s>\/]/i', $html);
+    }
+
+    /**
+     * Writes the prepared attachment parts into the request body.
+     *
+     * @param array $files From attachmentParts().
+     */
+    protected function setAttachments($files = [])
+    {
+        foreach ($files as $file) {
             $this->postbody[] = '--' . $this->boundary . "\r\n";
-            $this->postbody[] = 'Content-Disposition: form-data; name="attachments' . ($i + 1) . '"; filename="' . $fname . '"' . "\r\n";
-            $this->postbody[] = 'Content-Type: ' . $mimeType . "\r\n";
+            $this->postbody[] = 'Content-Disposition: form-data; name="attachments' . ($file['index'] + 1) . '"; filename="' . $file['name'] . '"' . "\r\n";
+            $this->postbody[] = 'Content-Type: ' . $file['type'] . "\r\n";
             $this->postbody[] = "\r\n";
-
-            $handle = fopen($attpath[0], "rb");
-            if ($handle) {
-                $fileContent = '';
-                while (($buffer = fread($handle, 8192)) !== false && $buffer !== '') {
-                    $fileContent .= $buffer;
-                }
-                fclose($handle);
-
-                $this->postbody[] = $fileContent . "\r\n";
-            }
+            $this->postbody[] = $file['content'] . "\r\n";
         }
     }
 
@@ -302,9 +337,10 @@ class Handler extends BaseHandler
     public function checkConnection($connection)
     {
         $this->setSettings($connection);
+        // A GET body is sent as the query string, so the key goes in a header instead.
         $request = wp_remote_get($this->url . 'account/profileoverview', [
-            'body' => [
-                'apikey' => $this->getSetting('api_key')
+            'headers' => [
+                'X-ElasticEmail-ApiKey' => $this->getSetting('api_key')
             ]
         ]);
 

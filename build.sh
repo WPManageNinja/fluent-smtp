@@ -46,6 +46,16 @@ fi
 
 echo "✅ Node $NODE_VER"
 
+# 0b. The committed autoloader must be the --no-dev one.
+#
+# vendor/composer/ is committed so a git checkout boots without Composer. Steps 2
+# and 4 below both rewrite those files, and step 4 leaves the dev version behind,
+# which is how a dev autoloader (PHPStan's bootstrap in $files) got committed once
+# and made every fresh clone fatal (#436). Checked first, before anything runs.
+if [ -f "tests/lint/committed-autoloader.php" ]; then
+    php tests/lint/committed-autoloader.php
+fi
+
 # 1. Build Frontend
 #
 # The dependencies are installed here, from the committed lockfile, rather than
@@ -77,6 +87,23 @@ echo "🧹 Optimizing Composer for Production..."
 # Using --no-dev to remove phpstan etc.
 # Using --classmap-authoritative for maximum performance as discussed
 composer install --no-dev --optimize-autoloader --classmap-authoritative
+
+# 2b. Directory guards for the generated folders
+#
+# Every source folder carries an index.php so a server that lists directories
+# shows nothing. assets/ and vendor/ are generated (and gitignored), so theirs
+# have to be written here: each build empties them, and 2.4.5 was the release
+# where they had to be put back by hand in SVN.
+#
+# Empty folders go first. `composer --no-dev` leaves an empty vendor/bin behind,
+# which would otherwise ship holding nothing but its guard.
+echo "🛡️ Adding index.php guards to assets/ and vendor/..."
+find assets vendor -type d -empty -delete
+find assets vendor -type d | while read -r dir; do
+    if [ ! -f "$dir/index.php" ]; then
+        echo "<?php // silence is golden" > "$dir/index.php"
+    fi
+done
 
 # 3. Create Zip
 ZIP_NAME="fluent-smtp.zip"
@@ -122,6 +149,13 @@ echo "✅ Build Created: $ZIP_NAME"
 echo "🔄 Restoring Dev Dependencies..."
 composer install
 
+# The dev install rewrote the committed autoloader files for the local tools.
+# They are left that way for PHPStan, but must not be committed.
+if ! git diff --quiet -- vendor/composer/ 2>/dev/null; then
+    echo "ℹ️  vendor/composer/ now holds the dev autoloader for local tools. Do not commit it:"
+    echo "   the committed copy stays --no-dev (tests/lint/committed-autoloader.php)."
+fi
+
 # 5. Verify the archive
 # The exclusion list is a denylist, so anything new is included by default and
 # is only caught by someone reading the zip. This fails the build instead.
@@ -147,10 +181,31 @@ fi
 # would ship phpstan and its tree to wordpress.org.
 DEV_DEPS=$(unzip -Z1 "$ZIP_NAME" | grep -E '^vendor/(phpstan|bin/phpstan)' || true)
 
+# The autoloader can still name a dev package after its folder is gone, and a
+# $files entry pointing at it fatals on load.
+if unzip -p "$ZIP_NAME" 'vendor/composer/autoload_*.php' | grep -qE 'phpstan/|szepeviktor|SzepeViktor|php-stubs/'; then
+    DEV_DEPS="${DEV_DEPS}
+vendor/composer/autoload_*.php still references a dev package"
+fi
+
 if [ -n "$DEV_DEPS" ]; then
     echo "❌ Development PHP dependencies found in $ZIP_NAME:"
     echo "$DEV_DEPS" | sed 's/^/     /'
     echo "   Step 2 did not strip them. Check the composer install output above."
+    exit 1
+fi
+
+
+# Step 2b writes a guard into every generated folder. A folder in the zip under
+# assets/ or vendor/ without one means that step was skipped or broke.
+UNGUARDED=$(unzip -Z1 "$ZIP_NAME" | grep -E '^(assets|vendor)/(.*/)?$' | while read -r dir; do
+    unzip -Z1 "$ZIP_NAME" | grep -qxF "${dir}index.php" || echo "$dir"
+done)
+
+if [ -n "$UNGUARDED" ]; then
+    echo "❌ Folders without an index.php guard in $ZIP_NAME:"
+    echo "$UNGUARDED" | sed 's/^/     /'
+    echo "   Step 2b did not write them. Check its output above."
     exit 1
 fi
 
