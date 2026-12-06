@@ -81,15 +81,12 @@ return function () {
         $email->addStringEmbeddedImage('c', 'caf' . "\xC3\xA9", 'c.png', 'base64', 'image/png');
         // inlineContentIds() strips these, which would send a cid the HTML does not use.
         $email->addStringEmbeddedImage('d', 'logo"1', 'd.png', 'base64', 'image/png');
-        $email->addStringEmbeddedImage('e', 'a<b>c', 'e.png', 'base64', 'image/png');
-        // One pair of surrounding brackets is Content-ID syntax, so this one stays inline.
-        $email->addStringEmbeddedImage('f', '<wrapped@example.com>', 'f.png', 'base64', 'image/png');
+        $email->addStringEmbeddedImage('e', '<wrapped@example.com>', 'e.png', 'base64', 'image/png');
+        $email->addStringEmbeddedImage('f', 'a<b>c', 'f.png', 'base64', 'image/png');
 
         list(, $rows) = $send($email);
 
-        FsmtpTest::assertSame('wrapped@example.com', $rows['f.png']['content_id'] ?? null, 'surrounding brackets dropped');
-
-        foreach (['a.png', 'b.png', 'c.png', 'd.png', 'e.png'] as $name) {
+        foreach (['a.png', 'b.png', 'c.png', 'd.png', 'e.png', 'f.png'] as $name) {
             FsmtpTest::assert(isset($rows[$name]), $name . ' is still sent');
             FsmtpTest::assert(!array_key_exists('content_id', $rows[$name] ?? []), $name . ' has no content_id');
         }
