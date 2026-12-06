@@ -53,6 +53,17 @@ class Handler extends BaseHandler
             $body['content']['reply_to'] = $replyTo;
         }
 
+        /*
+         * SparkPost treats a transmission without this flag as marketing mail for
+         * unsubscribe and suppression purposes, and adds its own unsubscribe link.
+         * A connection saved before this setting existed has none, so it counts as
+         * transactional. An email with its own List-Unsubscribe (a newsletter)
+         * stays marketing either way.
+         */
+        if ($this->getSetting('mail_type') !== 'marketing' && !$this->hasListUnsubscribe()) {
+            $body['options']['transactional'] = true;
+        }
+
         if (!empty($this->getParam('attachments'))) {
             if ($attachments = $this->getAttachments()) {
                 $body['content']['attachments'] = $attachments;
@@ -220,6 +231,17 @@ class Handler extends BaseHandler
         }
 
         return $data;
+    }
+
+    protected function hasListUnsubscribe()
+    {
+        foreach ((array) $this->getParam('custom_headers', []) as $header) {
+            if (strtolower(trim($header['key'])) === 'list-unsubscribe') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     protected function getCustomEmailHeaders()

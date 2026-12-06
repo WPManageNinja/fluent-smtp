@@ -45,6 +45,20 @@
             {{ $t('Get an API key:') }}
             <a target="_blank" href="https://app.sparkpost.com/account/api-keys">{{ $t('Get API Key.') }}</a>
         </span>
+
+        <el-row class="fsmtp_compact" :gutter="30">
+            <el-col :span="12">
+                <el-form-item :label="$t('Email Type')">
+                    <el-radio-group v-model="connection.mail_type">
+                        <el-radio value="transactional">{{ $t('Transactional') }}</el-radio>
+                        <el-radio value="marketing">{{ $t('Marketing') }}</el-radio>
+                    </el-radio-group>
+                    <span class="small-help-text" style="display:block">
+                        {{ $t('Transactional mail, such as password resets, gets no SparkPost unsubscribe link. Emails with their own List-Unsubscribe header, such as newsletters, are always sent as marketing.') }}
+                    </span>
+                </el-form-item>
+            </el-col>
+        </el-row>
     </div>
 </template>
 
