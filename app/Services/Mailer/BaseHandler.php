@@ -834,11 +834,12 @@ class BaseHandler
                 }
 
                 if ($updated === false) {
-                    throw new \RuntimeException('Failed to update the email log.');
+                    fluentMailDebugLog('Failed to update email log status after the fallback attempt - ' . $wpdb->last_error);
                 }
 
                 if(!$status) {
-                    do_action('fluentmail_email_sending_failed_no_fallback', $row['id'], $this, $data);
+                    // A failed send must still alert when its log row could not be updated.
+                    do_action('fluentmail_email_sending_failed_no_fallback', $row['id'], $this, $updated === false ? self::withUnsavedLogNote($data) : $data);
                 }
             }
         } else {
@@ -860,7 +861,7 @@ class BaseHandler
 
             if(!$status) {
                 if ($this->is_fallback_attempt) {
-                    do_action('fluentmail_email_sending_failed_no_fallback', $logId, $this, $data);
+                    do_action('fluentmail_email_sending_failed_no_fallback', $logId, $this, $logId ? $data : self::withUnsavedLogNote($data));
                 } else {
                     // We have to fire an action for this failed job
                     $status = apply_filters('fluentmail_email_sending_failed', $status, $logId, $this, $data);
@@ -912,6 +913,34 @@ class BaseHandler
             'headers'     => $this->serialize([]),
             'extra'       => $this->serialize($extra)
         ]);
+    }
+
+    /**
+     * Mark an alert's log data when its log row could not be saved, so the
+     * alert still goes out and says why the log link may show nothing.
+     *
+     * @param array $data
+     * @return array
+     */
+    public static function withUnsavedLogNote($data)
+    {
+        $note = __('The email log could not be saved.', 'fluent-smtp');
+        $response = isset($data['response']) ? maybe_unserialize($data['response']) : [];
+
+        if (!is_array($response)) {
+            $response = [];
+        }
+
+        if (!empty($response['fallback_response']['message']) && is_string($response['fallback_response']['message'])) {
+            $response['fallback_response']['message'] = $note . ' ' . $response['fallback_response']['message'];
+        } else {
+            $message = isset($response['message']) && is_string($response['message']) ? $response['message'] : '';
+            $response['message'] = trim($note . ' ' . $message);
+        }
+
+        $data['response'] = serialize($response);
+
+        return $data;
     }
 
     protected static function storableText($value)

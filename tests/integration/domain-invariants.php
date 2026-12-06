@@ -438,7 +438,7 @@ return function () {
         }
     });
 
-    FsmtpTest::case('failed log insert preserves fallback routing but suppresses notification without a durable row', function () use (
+    FsmtpTest::case('failed log insert preserves fallback routing and still alerts, noting the unsaved log', function () use (
         $baseSettings,
         $withSettings
     ) {
@@ -453,8 +453,9 @@ return function () {
             $signals[] = [$status, $logId];
             return $status;
         };
-        $notificationObserver = function ($rowId) use (&$notificationSignals) {
-            $notificationSignals[] = $rowId;
+        $notificationObserver = function ($rowId, $handler = null, $data = []) use (&$notificationSignals) {
+            $response = maybe_unserialize(isset($data['response']) ? $data['response'] : '');
+            $notificationSignals[] = [(int)$rowId, is_array($response) && isset($response['message']) ? $response['message'] : null];
         };
         $breakInsert = function ($query) use ($table, $missingTable) {
             if (stripos($query, 'INSERT INTO') !== false && stripos($query, $table) !== false) {
@@ -464,7 +465,7 @@ return function () {
         };
 
         add_filter('fluentmail_email_sending_failed', $observer, PHP_INT_MAX, 2);
-        add_action('fluentmail_email_sending_failed_no_fallback', $notificationObserver, PHP_INT_MAX, 1);
+        add_action('fluentmail_email_sending_failed_no_fallback', $notificationObserver, PHP_INT_MAX, 3);
         add_filter('query', $breakInsert, PHP_INT_MAX);
         $wasSuppressing = $wpdb->suppress_errors();
         $wpdb->suppress_errors(true);
@@ -479,7 +480,11 @@ return function () {
 
             FsmtpTest::assertSame(false, $result, 'failed insert send result');
             FsmtpTest::assertSame([[false, 0]], $signals, 'failed insert fallback-routing signals');
-            FsmtpTest::assertSame([], $notificationSignals, 'failed insert notification signals');
+            FsmtpTest::assertSame(
+                [[0, 'The email log could not be saved. Simulated provider rejection']],
+                $notificationSignals,
+                'failed insert still alerts once, with the unsaved-log note'
+            );
         } finally {
             $wpdb->suppress_errors($wasSuppressing);
             remove_filter('query', $breakInsert, PHP_INT_MAX);
@@ -612,7 +617,7 @@ return function () {
         }
     });
 
-    FsmtpTest::case('failed fallback update does not notify without a durable row update', function () use (
+    FsmtpTest::case('failed fallback update still alerts, noting the unsaved log', function () use (
         $baseSettings,
         $withSettings
     ) {
@@ -629,8 +634,9 @@ return function () {
         $productionTable = $wpdb->prefix . FLUENT_MAIL_DB_PREFIX . 'email_logs';
         $missingTable = $wpdb->prefix . 'fsmtp_missing_' . strtolower(wp_generate_password(8, false, false));
         $signals = [];
-        $observer = function ($rowId) use (&$signals) {
-            $signals[] = $rowId;
+        $observer = function ($rowId, $handler = null, $data = []) use (&$signals) {
+            $response = maybe_unserialize(isset($data['response']) ? $data['response'] : '');
+            $signals[] = [(int)$rowId, is_array($response) && isset($response['fallback_response']['message']) ? $response['fallback_response']['message'] : null];
         };
         $redirectAndBreakUpdate = function ($query) use ($productionTable, $table, $missingTable) {
             if (stripos($query, 'UPDATE') !== false && stripos($query, $productionTable) !== false) {
@@ -639,7 +645,7 @@ return function () {
             return str_replace($productionTable, $table, $query);
         };
 
-        add_action('fluentmail_email_sending_failed_no_fallback', $observer, PHP_INT_MAX, 1);
+        add_action('fluentmail_email_sending_failed_no_fallback', $observer, PHP_INT_MAX, 3);
         add_filter('query', $redirectAndBreakUpdate, PHP_INT_MAX);
         $wasSuppressing = $wpdb->suppress_errors();
         $wpdb->suppress_errors(true);
@@ -656,7 +662,11 @@ return function () {
 
             FsmtpTest::assertSame(false, $result, 'failed update send result');
             FsmtpTest::assertSame($before, $after, 'failed update durable row');
-            FsmtpTest::assertSame([], $signals, 'failed update notification signals');
+            FsmtpTest::assertSame(
+                [[(int)$logId, 'The email log could not be saved. Simulated fallback rejection']],
+                $signals,
+                'failed update still alerts once, with the unsaved-log note'
+            );
         } finally {
             $wpdb->suppress_errors($wasSuppressing);
             remove_filter('query', $redirectAndBreakUpdate, PHP_INT_MAX);
@@ -872,7 +882,7 @@ return function () {
         FsmtpTest::assertSame(false, $result, 'failed send result is unchanged');
         FsmtpTest::assertSame(null, $rowFor($table, $subject), 'no row when both writes throw');
         FsmtpTest::assertSame([0], array_map('intval', $routed), 'the fallback routing filter still ran once, with no log id');
-        FsmtpTest::assertSame([], $seen, 'no built-in alert without a stored row');
+        FsmtpTest::assertSame([0], array_map('intval', $seen), 'the built-in alert still runs once without a stored row');
     });
 
     $failedLogCase('retry drops characters the log table rejected', 0, function ($table, &$seen, &$restore) use ($rowFor) {

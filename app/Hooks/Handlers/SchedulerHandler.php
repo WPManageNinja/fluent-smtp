@@ -205,18 +205,14 @@ class SchedulerHandler
         $hasDurableLog = is_numeric($logId) && (int)$logId > 0;
 
         if (!$fallbackConnectionId) {
-            if ($hasDurableLog) {
-                do_action('fluentmail_email_sending_failed_no_fallback', $logId, $handler, $data);
-            }
+            do_action('fluentmail_email_sending_failed_no_fallback', $logId, $handler, $hasDurableLog ? $data : \FluentMail\App\Services\Mailer\BaseHandler::withUnsavedLogNote($data));
             return false;
         }
 
         $fallbackConnection = \FluentMail\Includes\Support\Arr::get($settings, 'connections.' . $fallbackConnectionId);
 
         if (!$fallbackConnection) {
-            if ($hasDurableLog) {
-                do_action('fluentmail_email_sending_failed_no_fallback', $logId, $handler, $data);
-            }
+            do_action('fluentmail_email_sending_failed_no_fallback', $logId, $handler, $hasDurableLog ? $data : \FluentMail\App\Services\Mailer\BaseHandler::withUnsavedLogNote($data));
             return false;
         }
 
