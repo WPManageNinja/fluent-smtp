@@ -15,8 +15,9 @@ use FluentMail\App\Services\SecretMasker;
  * The two dispatch branches in SchedulerHandler, a few lines each, are
  * deliberately not driven from here. Manager::getActiveChannels() caches into a
  * function-scope static the first time an active channel exists, which no test
- * can reset, and maybeSendNotification() is also gated on a 60 second throttle
- * that it writes to a protected option.
+ * can reset, and sendChannelNotifications() is also gated on a 60 second throttle
+ * that it writes to a protected option. The email alert's event name and context
+ * are chosen in NotificationHelper::sendEmailAlertWebhook(), which is driven here.
  */
 return function () {
     $fixtureUrl = 'https://example.test/hook';
@@ -839,4 +840,101 @@ return function () {
         FsmtpTest::assertSame('**Email Subject:** a\\\\b \`c\` \*d\* \_e\_ \[f\] \<g\> \~h\~ \|i\| # not a heading  ', $lines[4], 'every formatting character escaped, the line break folded');
         FsmtpTest::assertSame(['~~~', 'line one', 'line two', '~~~'], array_slice($lines, 6, 4), 'error line endings normalised, trailing break trimmed, three-tilde fence');
     });
+
+    /*
+     * A send the fallback connection delivered is its own event, so a receiver
+     * can tell it from an email nobody sent. The expected link and heading are
+     * written out here, not read back from the context.
+     */
+    $failedLogsUrl = admin_url('options-general.php?page=fluent-mail#/logs?per_page=10&page=1&status=failed&search=');
+    $allLogsUrl = admin_url('options-general.php?page=fluent-mail#/logs?per_page=10&page=1&search=');
+    $failedHeading = '[' . fluentMailSiteTitle() . '] Failed to send email';
+    $fallbackHeading = '[' . fluentMailSiteTitle() . '] Email sent via fallback after primary failure';
+
+    $alertHandler = function () {
+        $handler = new SimulatorHandler();
+        $handler->setSettings(['provider' => 'simulator', 'sender_email' => 'from@example.test']);
+        return $handler;
+    };
+    $alertLog = [
+        'to'       => serialize([['email' => 'someone@example.test', 'name' => 'Someone']]),
+        'subject'  => 'a subject',
+        'response' => serialize(['message' => 'a failure reason']),
+    ];
+    // Every field a receiver can use to tell the two events apart.
+    $alertSettings = [
+        'webhook_url'   => $fixtureUrl,
+        'body_template' => '{"event": "{{event}}", "logs_url": "{{logs_url}}", "message": "{{message}}", "markdown": "{{message_markdown}}"}',
+    ];
+    $sendAlert = function ($viaFallback) use ($alertHandler, $alertLog, $alertSettings, $decode) {
+        FsmtpTest::interceptHttp(function () {
+            return ['response' => ['code' => 200, 'message' => 'OK'], 'body' => ''];
+        });
+
+        try {
+            NotificationHelper::sendEmailAlertWebhook($alertHandler(), $alertLog, $alertSettings, $viaFallback);
+            $requests = FsmtpTest::httpRequests();
+            FsmtpTest::assertSame(1, count($requests), 'requests made');
+            return $decode($requests[0]['args']['body'], 'alert body');
+        } finally {
+            FsmtpTest::interceptHttp();
+        }
+    };
+
+    FsmtpTest::case('an email the fallback connection delivered goes out as email_fallback, linking the whole log', function () use ($sendAlert, $allLogsUrl) {
+        $body = $sendAlert(true);
+
+        FsmtpTest::assertSame('email_fallback', $body['event'], 'event name on the wire');
+        FsmtpTest::assertSame($allLogsUrl, $body['logs_url'], 'log link on the wire');
+    });
+
+    FsmtpTest::case('an email nothing delivered still goes out as email_failed, linking the failed emails', function () use ($sendAlert, $failedLogsUrl, $failedHeading) {
+        $body = $sendAlert(false);
+        $lines = explode("\n", $body['message']);
+
+        FsmtpTest::assertSame('email_failed', $body['event'], 'event name on the wire');
+        FsmtpTest::assertSame($failedLogsUrl, $body['logs_url'], 'log link on the wire');
+        FsmtpTest::assertSame($failedHeading, $lines[0], 'heading of the plain message');
+        FsmtpTest::assertSame('View failed emails: ' . $failedLogsUrl, end($lines), 'last line of the plain message');
+        $markdown = explode("\n", $body['markdown']);
+        FsmtpTest::assertSame('[View Failed Email(s)](' . $failedLogsUrl . ')', end($markdown), 'last line of the Markdown message');
+    });
+
+    FsmtpTest::case('the payload filter is told a fallback delivery is email_fallback', function () use ($alertHandler, $alertLog, $alertSettings) {
+        $seen = [];
+        $filter = function ($body, $event) use (&$seen) {
+            $seen[] = $event;
+            return $body;
+        };
+        add_filter('fluentsmtp_webhook_payload', $filter, 10, 2);
+        FsmtpTest::interceptHttp(function () {
+            return ['response' => ['code' => 200, 'message' => 'OK'], 'body' => ''];
+        });
+
+        try {
+            NotificationHelper::sendEmailAlertWebhook($alertHandler(), $alertLog, $alertSettings, true);
+            FsmtpTest::assertSame(['email_fallback'], $seen, 'event given to the filter');
+        } finally {
+            remove_filter('fluentsmtp_webhook_payload', $filter, 10);
+            FsmtpTest::interceptHttp();
+        }
+    });
+
+    FsmtpTest::case('the plain message of a fallback delivery says the email was sent and links the whole log', function () use ($sendAlert, $allLogsUrl, $fallbackHeading) {
+        $lines = explode("\n", $sendAlert(true)['message']);
+
+        FsmtpTest::assertSame(7, count($lines), 'one line per field');
+        FsmtpTest::assertSame($fallbackHeading, $lines[0], 'heading');
+        FsmtpTest::assertSame('Error Message: a failure reason', $lines[5], 'the error line');
+        FsmtpTest::assertSame('View email logs: ' . $allLogsUrl, $lines[6], 'last line');
+    });
+
+    FsmtpTest::case('the Markdown message of a fallback delivery has the fallback heading and the whole-log link', function () use ($sendAlert, $allLogsUrl, $fallbackHeading) {
+        $lines = explode("\n", $sendAlert(true)['markdown']);
+
+        FsmtpTest::assertSame(10, count($lines), 'line count');
+        FsmtpTest::assertSame('## ' . str_replace(['[', ']'], ['\\[', '\\]'], $fallbackHeading), $lines[0], 'heading, brackets escaped');
+        FsmtpTest::assertSame('[View Email Logs](' . $allLogsUrl . ')', $lines[9], 'link to the log');
+    });
+
 };

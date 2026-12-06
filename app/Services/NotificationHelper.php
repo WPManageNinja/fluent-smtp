@@ -597,8 +597,9 @@ class NotificationHelper
 
     /**
      * Normalise a failed send into the flat scalar context a channel needs.
+     * $viaFallback is the send the fallback connection then delivered.
      */
-    public static function eventContextFromLog($handler, $logData = [])
+    public static function eventContextFromLog($handler, $logData = [], $viaFallback = false)
     {
         $sendingTo = self::unserialize(Arr::get($logData, 'to'));
 
@@ -625,8 +626,13 @@ class NotificationHelper
             ),
         ]);
 
-        $context['message'] = self::failedEmailMessage($context);
-        $context['message_markdown'] = self::failedEmailMarkdown($context);
+        if ($viaFallback) {
+            // The row is marked sent by now, so the failed filter would hide it.
+            $context['logs_url'] = admin_url('options-general.php?page=fluent-mail#/logs?per_page=10&page=1&search=');
+        }
+
+        $context['message'] = self::failedEmailMessage($context, $viaFallback);
+        $context['message_markdown'] = self::failedEmailMarkdown($context, $viaFallback);
 
         return $context;
     }
@@ -636,11 +642,18 @@ class NotificationHelper
      * line breaks, as in the other channels. Plain because a webhook receiver
      * may not render Markdown; Discord keeps its own formatter.
      */
-    protected static function failedEmailMessage($context)
+    protected static function failedEmailMessage($context, $viaFallback = false)
     {
+        /* translators: %s: the URL of the failed emails in the log */
+        $logsLine = sprintf(__('View failed emails: %s', 'fluent-smtp'), $context['logs_url']);
+
+        if ($viaFallback) {
+            /* translators: %s: the URL of the email log */
+            $logsLine = sprintf(__('View email logs: %s', 'fluent-smtp'), $context['logs_url']);
+        }
+
         return implode("\n", [
-            /* translators: %s: the site title */
-            sprintf(__('[%s] Failed to send email', 'fluent-smtp'), $context['site_title']),
+            self::getNotificationHeading($viaFallback),
             /* translators: %s: the site URL */
             sprintf(__('Website URL: %s', 'fluent-smtp'), $context['site_url']),
             /* translators: %s: the email service, for example SMTP */
@@ -651,8 +664,7 @@ class NotificationHelper
             sprintf(__('Email Subject: %s', 'fluent-smtp'), $context['subject']),
             /* translators: %s: the error the email service returned */
             sprintf(__('Error Message: %s', 'fluent-smtp'), $context['error']),
-            /* translators: %s: the URL of the failed emails in the log */
-            sprintf(__('View failed emails: %s', 'fluent-smtp'), $context['logs_url']),
+            $logsLine,
         ]);
     }
 
@@ -662,7 +674,7 @@ class NotificationHelper
      * trailing backslash literally) and the error in a fenced block. Values are
      * escaped so they show as typed.
      */
-    protected static function failedEmailMarkdown($context)
+    protected static function failedEmailMarkdown($context, $viaFallback = false)
     {
         $error = rtrim(str_replace(["\r\n", "\r"], "\n", $context['error']), "\n");
 
@@ -672,8 +684,7 @@ class NotificationHelper
         $fence = str_repeat('~', max(3, $longest + 1));
 
         return implode("\n", [
-            /* translators: %s: the site title */
-            '## ' . self::markdownEscape(sprintf(__('[%s] Failed to send email', 'fluent-smtp'), $context['site_title'])),
+            '## ' . self::markdownEscape(self::getNotificationHeading($viaFallback)),
             // The Discord message's own translatable labels (all but the error label), so existing translations apply.
             __('**Website URL:** ', 'fluent-smtp') . '<' . $context['site_url'] . '>  ',
             __('**Email Service:** ', 'fluent-smtp') . self::markdownEscape(strtoupper($context['provider'])) . '  ',
@@ -683,7 +694,7 @@ class NotificationHelper
             $fence,
             $error,
             $fence,
-            __('[View Failed Email(s)](', 'fluent-smtp') . $context['logs_url'] . ')',
+            '[' . self::markdownEscape(self::getLogsLinkLabel($viaFallback)) . '](' . $context['logs_url'] . ')',
         ]);
     }
 
@@ -749,7 +760,7 @@ class NotificationHelper
     /**
      * Every value a template can name for one event. The event name cannot be overridden.
      *
-     * @param string $event   email_failed, connection_unhealthy or test
+     * @param string $event   email_failed, email_fallback, connection_unhealthy or test
      * @param array  $context the channel-neutral event context
      * @return array
      */
@@ -1044,6 +1055,25 @@ class NotificationHelper
     }
 
     /**
+     * The alert for a send that failed. One place picks the event name and its
+     * context together: email_fallback when the fallback connection delivered
+     * the email, email_failed when nothing did.
+     *
+     * @param object $handler         the handler whose send failed
+     * @param array  $logData         the log row of that send
+     * @param array  $channelSettings the stored webhook settings
+     * @param bool   $viaFallback     whether the fallback connection delivered it
+     */
+    public static function sendEmailAlertWebhook($handler, $logData, $channelSettings, $viaFallback = false)
+    {
+        return self::sendWebhookEvent(
+            $viaFallback ? 'email_fallback' : 'email_failed',
+            self::eventContextFromLog($handler, $logData, $viaFallback),
+            $channelSettings
+        );
+    }
+
+    /**
      * Render one event and send it.
      *
      * @return true|array|\WP_Error
@@ -1060,7 +1090,7 @@ class NotificationHelper
          * template cannot express (an Adaptive Card, for example).
          *
          * @param string $body    the rendered JSON body
-         * @param string $event   email_failed, connection_unhealthy or test
+         * @param string $event   email_failed, email_fallback, connection_unhealthy or test
          * @param array  $context the channel-neutral event context
          */
         $body = apply_filters('fluentsmtp_webhook_payload', $body, $event, $context);

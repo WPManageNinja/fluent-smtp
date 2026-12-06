@@ -501,11 +501,7 @@ class SchedulerHandler
             }
 
             if ($driver == 'webhook') {
-                NotificationHelper::sendWebhookEvent(
-                    'email_failed',
-                    NotificationHelper::eventContextFromLog($handler, $logData),
-                    $channelSettings
-                );
+                NotificationHelper::sendEmailAlertWebhook($handler, $logData, $channelSettings, $viaFallback);
                 continue;
             }
         }
