@@ -69,6 +69,7 @@ return function () {
         FsmtpTest::assertSame('logo', $rows['logo.jpg']['content_id'] ?? null, 'plain cid sent as content_id');
         FsmtpTest::assertSame('image/jpeg', $rows['logo.jpg']['type'] ?? null, 'image/jpg sent as image/jpeg');
         FsmtpTest::assert(!array_key_exists('content_id', $rows['invoice.pdf'] ?? []), 'a normal attachment has no content_id');
+        FsmtpTest::assertSame(base64_encode('pdf-bytes'), $rows['invoice.pdf']['content'] ?? null, 'content is base64 on one line');
         FsmtpTest::assert(strpos($body['html'] ?? '', 'cid:5e7c9a1b2c3d@example.com') !== false, 'HTML is sent unchanged');
     });
 

@@ -218,7 +218,9 @@ class Handler extends BaseHandler
                 'type'    => self::toSendType(self::attachmentType($attachment)),
                 // toSend writes the name into name="..." and filename="..." unescaped.
                 'name'    => str_replace('"', '', self::attachmentName($attachment)),
-                'content' => trim(chunk_split(base64_encode($file), 76, "\n"))
+                // One line: toSend wraps it at 76 itself, counting any \n we add, which
+                // left bare LFs and uneven lines in the MIME it builds.
+                'content' => base64_encode($file)
             ];
 
             $contentId = self::toSendContentId($attachment, isset($contentIds[$key]) ? $contentIds[$key] : '');
