@@ -84,10 +84,11 @@ return function () {
         $email->addStringEmbeddedImage('d', 'logo"1', 'd.png', 'base64', 'image/png');
         $email->addStringEmbeddedImage('e', '<wrapped@example.com>', 'e.png', 'base64', 'image/png');
         $email->addStringEmbeddedImage('f', 'a<b>c', 'f.png', 'base64', 'image/png');
+        $email->addStringEmbeddedImage('g', ' padded ', 'g.png', 'base64', 'image/png');
 
         list(, $rows) = $send($email);
 
-        foreach (['a.png', 'b.png', 'c.png', 'd.png', 'e.png', 'f.png'] as $name) {
+        foreach (['a.png', 'b.png', 'c.png', 'd.png', 'e.png', 'f.png', 'g.png'] as $name) {
             FsmtpTest::assert(isset($rows[$name]), $name . ' is still sent');
             FsmtpTest::assert(!array_key_exists('content_id', $rows[$name] ?? []), $name . ' has no content_id');
         }

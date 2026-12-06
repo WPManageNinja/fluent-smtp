@@ -252,7 +252,8 @@ class Handler extends BaseHandler
     protected static function toSendContentId($attachment, $contentId)
     {
         $contentId = (string) $contentId;
-        $original = isset($attachment[7]) && is_scalar($attachment[7]) ? trim((string) $attachment[7]) : '';
+        // Compared untrimmed: any change, even trimmed spaces, means the HTML's cid differs.
+        $original = isset($attachment[7]) && is_scalar($attachment[7]) ? (string) $attachment[7] : '';
 
         if ($contentId === '' || $original !== $contentId) {
             return '';
