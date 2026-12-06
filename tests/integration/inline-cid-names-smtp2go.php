@@ -61,7 +61,7 @@ return function () {
             }
         }
 
-        return ['body' => $body, 'html' => $body['html_body'], 'parts' => $rows, 'mailer' => $mailer, 'table' => $table];
+        return ['body' => $body, 'html' => isset($body['html_body']) ? $body['html_body'] : '', 'parts' => $rows, 'mailer' => $mailer, 'table' => $table];
     };
 
     FsmtpTest::case('SMTP2GO: a cid that cannot be a file name gets a generated name, and the request HTML points at it', function () use ($send, $image) {
