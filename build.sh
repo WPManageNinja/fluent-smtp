@@ -46,6 +46,16 @@ fi
 
 echo "✅ Node $NODE_VER"
 
+# 0b. The committed autoloader must be the --no-dev one.
+#
+# vendor/composer/ is committed so a git checkout boots without Composer. Steps 2
+# and 4 below both rewrite those files, and step 4 leaves the dev version behind,
+# which is how a dev autoloader (PHPStan's bootstrap in $files) got committed once
+# and made every fresh clone fatal (#436). Checked first, before anything runs.
+if [ -f "tests/lint/committed-autoloader.php" ]; then
+    php tests/lint/committed-autoloader.php
+fi
+
 # 1. Build Frontend
 #
 # The dependencies are installed here, from the committed lockfile, rather than
@@ -139,6 +149,13 @@ echo "✅ Build Created: $ZIP_NAME"
 echo "🔄 Restoring Dev Dependencies..."
 composer install
 
+# The dev install rewrote the committed autoloader files for the local tools.
+# They are left that way for PHPStan, but must not be committed.
+if ! git diff --quiet -- vendor/composer/ 2>/dev/null; then
+    echo "ℹ️  vendor/composer/ now holds the dev autoloader for local tools. Do not commit it:"
+    echo "   the committed copy stays --no-dev (tests/lint/committed-autoloader.php)."
+fi
+
 # 5. Verify the archive
 # The exclusion list is a denylist, so anything new is included by default and
 # is only caught by someone reading the zip. This fails the build instead.
@@ -163,6 +180,13 @@ fi
 # The denylist above does not name vendor/, so a step 2 that silently did nothing
 # would ship phpstan and its tree to wordpress.org.
 DEV_DEPS=$(unzip -Z1 "$ZIP_NAME" | grep -E '^vendor/(phpstan|bin/phpstan)' || true)
+
+# The autoloader can still name a dev package after its folder is gone, and a
+# $files entry pointing at it fatals on load.
+if unzip -p "$ZIP_NAME" 'vendor/composer/autoload_*.php' | grep -qE 'phpstan/|szepeviktor|SzepeViktor|php-stubs/'; then
+    DEV_DEPS="${DEV_DEPS}
+vendor/composer/autoload_*.php still references a dev package"
+fi
 
 if [ -n "$DEV_DEPS" ]; then
     echo "❌ Development PHP dependencies found in $ZIP_NAME:"
