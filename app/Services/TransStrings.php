@@ -400,6 +400,7 @@ class TransStrings
             'Track link clicks in Postmark (HTML emails only).' => __('Track link clicks in Postmark (HTML emails only).', 'fluent-smtp'),
             'Track opens in Postmark (HTML emails only).' => __('Track opens in Postmark (HTML emails only).', 'fluent-smtp'),
             'Transactional' => __('Transactional', 'fluent-smtp'),
+            'Transactional mail, such as password resets, gets no SparkPost unsubscribe link. Emails with their own List-Unsubscribe header, such as newsletters, are always sent as marketing.' => __('Transactional mail, such as password resets, gets no SparkPost unsubscribe link. Emails with their own List-Unsubscribe header, such as newsletters, are always sent as marketing.', 'fluent-smtp'),
             'Try Again' => __('Try Again', 'fluent-smtp'),
             'Tue' => __('Tue', 'fluent-smtp'),
             'Tuesday' => __('Tuesday', 'fluent-smtp'),

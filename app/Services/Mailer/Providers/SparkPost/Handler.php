@@ -53,7 +53,14 @@ class Handler extends BaseHandler
             $body['content']['reply_to'] = $replyTo;
         }
 
-        if (!$this->hasListUnsubscribe()) {
+        /*
+         * SparkPost treats a transmission without this flag as marketing mail for
+         * unsubscribe and suppression purposes, and adds its own unsubscribe link.
+         * A connection saved before this setting existed has none, so it counts as
+         * transactional. An email with its own List-Unsubscribe (a newsletter)
+         * stays marketing either way.
+         */
+        if ($this->getSetting('mail_type') !== 'marketing' && !$this->hasListUnsubscribe()) {
             $body['options']['transactional'] = true;
         }
 
