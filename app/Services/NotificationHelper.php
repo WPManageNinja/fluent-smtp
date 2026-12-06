@@ -373,6 +373,21 @@ class NotificationHelper
         return $viaFallback ? __('View Email Logs', 'fluent-smtp') : __('View Failed Email(s)', 'fluent-smtp');
     }
 
+    /**
+     * Where that link goes: the failed emails, or the whole log after a
+     * fallback delivery.
+     *
+     * @param bool $viaFallback
+     * @return string
+     */
+    public static function getLogsUrl($viaFallback = false)
+    {
+        return admin_url(
+            'options-general.php?page=fluent-mail#/logs?per_page=10&page=1&'
+            . ($viaFallback ? '' : 'status=failed&') . 'search='
+        );
+    }
+
     public static function formatSlackMessageBlock($handler, $logData = [], $viaFallback = false)
     {
         $sendingTo = self::unserialize(Arr::get($logData, 'to'));
@@ -387,10 +402,7 @@ class NotificationHelper
 
         $heading = self::getNotificationHeading($viaFallback);
 
-        $logsUrl = admin_url('options-general.php?page=fluent-mail#/logs?per_page=10&page=1&search=');
-        if (!$viaFallback) {
-            $logsUrl = admin_url('options-general.php?page=fluent-mail#/logs?per_page=10&page=1&status=failed&search=');
-        }
+        $logsUrl = self::getLogsUrl($viaFallback);
 
         return [
             'text'   => $heading,
@@ -456,10 +468,7 @@ class NotificationHelper
 
         $heading = self::getNotificationHeading($viaFallback);
 
-        $logsUrl = admin_url('options-general.php?page=fluent-mail#/logs?per_page=10&page=1&search=');
-        if (!$viaFallback) {
-            $logsUrl = admin_url('options-general.php?page=fluent-mail#/logs?per_page=10&page=1&status=failed&search=');
-        }
+        $logsUrl = self::getLogsUrl($viaFallback);
 
         $content = '## ' . $heading . "\n";
         $content .= __('**Website URL:** ', 'fluent-smtp') . site_url() . "\n";
@@ -495,10 +504,7 @@ class NotificationHelper
         $message .= '<code>' . esc_html(self::getErrorMessageFromResponse(
             self::unserialize(Arr::get($logData, 'response'))
         )) . '</code><br>';
-        $logsUrl = admin_url('options-general.php?page=fluent-mail#/logs?per_page=10&page=1&search=');
-        if (!$viaFallback) {
-            $logsUrl = admin_url('options-general.php?page=fluent-mail#/logs?per_page=10&page=1&status=failed&search=');
-        }
+        $logsUrl = self::getLogsUrl($viaFallback);
         $message .= '<a href="' . esc_url($logsUrl) . '">' . self::getLogsLinkLabel($viaFallback) . '</a>';
 
         return $message;
