@@ -92,6 +92,7 @@ return [
                 'ap-northeast-2' => __('Asia Pacific (Seoul)', 'fluent-smtp'),
                 'ap-southeast-1' => __('Asia Pacific (Singapore)', 'fluent-smtp'),
                 'ap-southeast-2' => __('Asia Pacific (Sydney)', 'fluent-smtp'),
+                'ap-southeast-4' => __('Asia Pacific (Melbourne)', 'fluent-smtp'),
                 'ap-northeast-1' => __('Asia Pacific (Tokyo)', 'fluent-smtp'),
                 'ap-northeast-3' => __('Asia Pacific (Osaka)', 'fluent-smtp'),
                 'sa-east-1'      => __('South America (São Paulo)', 'fluent-smtp'),
