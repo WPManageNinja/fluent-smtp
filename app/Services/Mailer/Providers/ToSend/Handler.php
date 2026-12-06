@@ -238,8 +238,8 @@ class Handler extends BaseHandler
      * The cid to send as `content_id`, or '' to send the part as a normal attachment.
      *
      * The cid must be exactly the one the HTML uses: inlineContentIds() removes
-     * quotes and angle brackets, so a cid it changed is not sent, or the HTML's
-     * cid: would point at nothing. toSend refuses the whole email (422) for a
+     * quotes and angle brackets, so a cid it changed (other than one pair of
+     * surrounding brackets) is not sent, or the HTML's cid: would point at nothing. toSend refuses the whole email (422) for a
      * content_id outside 1-250 printable ASCII characters, or holding < > " or a
      * backslash, so such a cid is not sent either.
      *
@@ -251,6 +251,12 @@ class Handler extends BaseHandler
     {
         $contentId = (string) $contentId;
         $original = isset($attachment[7]) && is_scalar($attachment[7]) ? trim((string) $attachment[7]) : '';
+
+        // One pair of surrounding brackets is Content-ID syntax, not part of the cid;
+        // toSend and the other providers drop it too.
+        if (preg_match('/^<([^<>]*)>$/', $original, $match)) {
+            $original = trim($match[1]);
+        }
 
         if ($contentId === '' || $original !== $contentId) {
             return '';
