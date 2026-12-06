@@ -148,14 +148,16 @@ class Handler extends BaseHandler
     public function getValidSendingIdentities($config)
     {
         $config = $this->filterConnectionVars($config);
-        $region = SimpleEmailService::regionToHost($config['region']);
 
-        $ses = new SimpleEmailService(
-            $config['access_key'],
-            $config['secret_key'],
-            $region,
-            static::TRIGGER_ERROR
-        );
+        if ($this->consumeIdentityLookupAccessDenied($config)) {
+            return [
+                'emails'          => [$config['sender_email']],
+                'verified_domain' => '',
+                'lookup_failed'   => true
+            ];
+        }
+
+        $ses = $this->makeSesClient($config, static::TRIGGER_ERROR);
 
         $validSenders = $ses->listVerifiedEmailAddresses();
         $addresses = [];
@@ -198,8 +200,14 @@ class Handler extends BaseHandler
 
         $stats = $this->getStats($connection);
         $error = '';
+        $notice = '';
         if (is_wp_error($stats)) {
-            $error = $stats->get_error_message();
+            // ses:GetSendQuota is optional: a send-only key works, so this is not a connection error.
+            if ($this->isAccessDenied($stats)) {
+                $notice = __('Sending limits are not shown because this key does not have the optional ses:GetSendQuota permission. Sending is not affected.', 'fluent-smtp');
+            } else {
+                $error = $stats->get_error_message();
+            }
             $stats = [];
         }
 
@@ -209,7 +217,8 @@ class Handler extends BaseHandler
             'connection'    => $connection,
             'valid_senders' => $validSenders['all_senders'],
             'stats'         => $stats,
-            'error'         => $error
+            'error'         => $error,
+            'notice'        => $notice
         ]);
 
         return [
@@ -292,16 +301,7 @@ class Handler extends BaseHandler
 
     private function getStats($config)
     {
-        $region = SimpleEmailService::regionToHost($config['region']);
-
-        $ses = new SimpleEmailService(
-            $config['access_key'],
-            $config['secret_key'],
-            $region,
-            static::TRIGGER_ERROR
-        );
-
-        return $ses->getSendQuota();
+        return $this->makeSesClient($config, static::TRIGGER_ERROR)->getSendQuota();
     }
 
     private function filterConnectionVars($connection)
