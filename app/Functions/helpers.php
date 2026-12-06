@@ -881,6 +881,7 @@ if (!function_exists('fluentMailGetSettings')) {
         $settings = get_option('fluentmail-settings');
 
         if (!$settings) {
+            $cachedSettings = null;
             return $defaults;
         }
 
