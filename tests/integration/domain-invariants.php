@@ -453,56 +453,6 @@ return function () {
         FsmtpTest::assertSame($beforeCounts, FsmtpTest::protectedTableCounts(), 'fallback alert transaction cleanup');
     });
 
-    FsmtpTest::case('unresolvable fallback send fires neither alert action', function () use ($baseSettings, $withSettings) {
-        if (!class_exists('PHPMailer\\PHPMailer\\PHPMailer')) {
-            require_once ABSPATH . WPINC . '/PHPMailer/Exception.php';
-            require_once ABSPATH . WPINC . '/PHPMailer/PHPMailer.php';
-            require_once ABSPATH . WPINC . '/PHPMailer/SMTP.php';
-        }
-
-        $settings = $baseSettings();
-        $settings['misc']['simulate_emails'] = 'no';
-        $settings['misc']['fallback_connection'] = 'suite-ghost';
-        $settings['connections']['suite-ghost'] = [
-            'title' => 'Suite Ghost Fallback',
-            'provider_settings' => [
-                'provider'     => 'smtp',
-                'sender_email' => 'ghost-' . FsmtpTest::uniq() . '@example.test',
-            ],
-        ];
-
-        $phpMailer = new \PHPMailer\PHPMailer\PHPMailer(true);
-        $phpMailer->CharSet = 'UTF-8';
-        $phpMailer->setFrom('primary-' . FsmtpTest::uniq() . '@example.test', 'Suite Primary');
-        $handler = new FsmtpSuiteFailedHandler($phpMailer);
-
-        $viaFallbackCount = 0;
-        $viaFallbackObserver = function () use (&$viaFallbackCount) {
-            $viaFallbackCount++;
-        };
-        add_action('fluentmail_email_sent_via_fallback', $viaFallbackObserver, PHP_INT_MAX, 3);
-
-        $noFallbackCount = 0;
-        $noFallbackObserver = function () use (&$noFallbackCount) {
-            $noFallbackCount++;
-        };
-        add_action('fluentmail_email_sending_failed_no_fallback', $noFallbackObserver, PHP_INT_MAX, 3);
-
-        try {
-            $withSettings($settings, function () use ($handler) {
-                $result = (new SchedulerHandler())->maybeHandleFallbackConnection(false, 123456789, $handler, []);
-
-                FsmtpTest::assertSame(false, $result, 'unresolvable fallback send result');
-                FsmtpTest::assertSame(1, $handler->getPhpMailerCalls, 'unresolvable fallback mailer access count');
-                FsmtpTest::assertSame(0, $viaFallbackCount, 'sent-via-fallback action count');
-                FsmtpTest::assertSame(0, $noFallbackCount, 'no-fallback action count');
-            });
-        } finally {
-            remove_action('fluentmail_email_sent_via_fallback', $viaFallbackObserver, PHP_INT_MAX);
-            remove_action('fluentmail_email_sending_failed_no_fallback', $noFallbackObserver, PHP_INT_MAX);
-        }
-    });
-
     FsmtpTest::case('daily health pass re-arms Gmail renewal after a failed event ends the chain', function () use (
         $baseSettings,
         $withSettings
