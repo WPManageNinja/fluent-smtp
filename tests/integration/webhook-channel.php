@@ -12,12 +12,12 @@ use FluentMail\App\Services\SecretMasker;
  * property of the channel's design, not a shortcut: validateWebhookSettings(),
  * renderWebhookTemplate() and sendWebhookEvent() all take what they need.
  *
- * The two dispatch branches in SchedulerHandler, a few lines each, are
- * deliberately not driven from here. Manager::getActiveChannels() caches into a
- * function-scope static the first time an active channel exists, which no test
- * can reset, and sendChannelNotifications() is also gated on a 60 second throttle
- * that it writes to a protected option. The email alert's event name and context
- * are chosen in NotificationHelper::sendEmailAlertWebhook(), which is driven here.
+ * The email alert's dispatch branch in SchedulerHandler is driven in a child
+ * process (fixtures/webhook-alert-dispatch.php): Manager::getActiveChannels()
+ * caches into a function-scope static the first time an active channel exists,
+ * which no test can reset, and sendChannelNotifications() is gated on a 60
+ * second throttle option, which the child reads as unset and never writes. The
+ * health alert's branch is not driven.
  */
 return function () {
     $fixtureUrl = 'https://example.test/hook';
@@ -929,12 +929,54 @@ return function () {
         FsmtpTest::assertSame('View email logs: ' . $allLogsUrl, $lines[6], 'last line');
     });
 
-    FsmtpTest::case('the Markdown message of a fallback delivery has the fallback heading and the whole-log link', function () use ($sendAlert, $allLogsUrl, $fallbackHeading) {
+    FsmtpTest::case('the Markdown message of a fallback delivery has the fallback heading and the whole-log link', function () use ($sendAlert, $allLogsUrl) {
         $lines = explode("\n", $sendAlert(true)['markdown']);
 
         FsmtpTest::assertSame(10, count($lines), 'line count');
-        FsmtpTest::assertSame('## ' . str_replace(['[', ']'], ['\\[', '\\]'], $fallbackHeading), $lines[0], 'heading, brackets escaped');
+        // The title in the brackets is the site's own, escaped; only the fixed text is checked.
+        FsmtpTest::assert(0 === strpos($lines[0], '## \\['), 'a heading first, its bracket escaped: ' . $lines[0]);
+        $headingTail = '\\] Email sent via fallback after primary failure';
+        FsmtpTest::assertSame($headingTail, substr($lines[0], -strlen($headingTail)), 'heading text');
         FsmtpTest::assertSame('[View Email Logs](' . $allLogsUrl . ')', $lines[9], 'link to the log');
+    });
+
+    /*
+     * The alert loop itself, in a child process: each alert action must reach
+     * the webhook as its own event.
+     */
+    $dispatched = function ($hook) use ($decode) {
+        $settings = ['connections' => [], 'mappings' => [], 'misc' => ['simulate_emails' => 'yes', 'log_emails' => 'no', 'default_connection' => '']];
+        $result = FsmtpTest::wpCli(
+            ['eval-file', __DIR__ . '/fixtures/webhook-alert-dispatch.php'],
+            [
+                'FSMTP_SUITE_SETTINGS_B64' => base64_encode(wp_json_encode($settings)),
+                'FSMTP_CHILD_HOOK'         => $hook,
+            ]
+        );
+        FsmtpTest::assertSame(0, $result['code'], 'child exit code; output: ' . $result['output']);
+        FsmtpTest::assert(1 === preg_match('/^FSMTP_CHILD_RESULT (.*)$/m', $result['stdout'], $match), 'child result line; output: ' . $result['output']);
+
+        return $decode($match[1], 'child result');
+    };
+
+    FsmtpTest::case('the alert loop sends a failed email to the webhook as email_failed', function () use ($dispatched, $fixtureUrl, $failedLogsUrl) {
+        $requests = $dispatched('fluentmail_email_sending_failed_no_fallback');
+
+        FsmtpTest::assertSame(
+            [['url' => $fixtureUrl, 'body' => ['event' => 'email_failed', 'logs_url' => $failedLogsUrl]]],
+            $requests,
+            'webhook requests'
+        );
+    });
+
+    FsmtpTest::case('the alert loop sends a fallback delivery to the webhook as email_fallback', function () use ($dispatched, $fixtureUrl, $allLogsUrl) {
+        $requests = $dispatched('fluentmail_email_sent_via_fallback');
+
+        FsmtpTest::assertSame(
+            [['url' => $fixtureUrl, 'body' => ['event' => 'email_fallback', 'logs_url' => $allLogsUrl]]],
+            $requests,
+            'webhook requests'
+        );
     });
 
 };
