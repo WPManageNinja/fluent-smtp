@@ -37,14 +37,16 @@ class Handler extends BaseHandler {
     }
 
     public function postSend() {
+        $message = $this->getBody();
+        $useTextBody = $message !== '' && strcasecmp($this->getHeader('content-type', ''), 'text/plain') === 0;
         $body = [
             'sender'    => $this->getFrom(),
             'to'        => $this->getTo(),
             'cc'        => $this->getCarbonCopy(),
             'bcc'       => $this->getBlindCarbonCopy(),
             'subject'   => $this->getSubject(),
-            'html_body' => $this->getBody(),
-            'text_body' => $this->phpMailer->AltBody,
+            'html_body' => $useTextBody ? '' : $message,
+            'text_body' => $useTextBody ? $message : $this->phpMailer->AltBody,
             /*
              * Without fastaccept SMTP2GO holds the request open until the email is
              * sent, which can outlast the HTTP timeout: the email is delivered but
@@ -71,6 +73,12 @@ class Handler extends BaseHandler {
             if ($inlines = $this->attachmentRows(true)) {
                 $body['inlines'] = $inlines;
             }
+        }
+
+        // SMTP2GO needs html_body or text_body. Send no html_body rather than an
+        // empty one, so a plain-text email does not get an empty HTML part.
+        if ($body['html_body'] === '') {
+            unset($body['html_body']);
         }
 
         $params = [
