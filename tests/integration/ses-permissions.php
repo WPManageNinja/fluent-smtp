@@ -183,6 +183,48 @@ return function () {
         FsmtpTest::assertSame(2, $sesA->calls, 'connection A denial state was consumed when connection B intervened');
     });
 
+    FsmtpTest::case('SES info tab shows a neutral note, not a connection error, when GetSendQuota is denied', function () use ($connection, $handler, $accessDenied) {
+        $quotaResult = function ($code) {
+            return new WP_Error(403, 'SimpleEmailService::getSendQuota(): Sender - ' . $code . ': suite', [
+                'Error'     => ['Type' => 'Sender', 'Code' => $code, 'Message' => 'suite'],
+                'RequestId' => 'suite-request',
+            ]);
+        };
+        $client = function ($quota) use ($accessDenied) {
+            return new class($quota, $accessDenied()) extends SimpleEmailService {
+                private $quota;
+                private $lookup;
+
+                public function __construct($quota, $lookup)
+                {
+                    $this->quota = $quota;
+                    $this->lookup = $lookup;
+                }
+
+                public function getSendQuota()
+                {
+                    return $this->quota;
+                }
+
+                public function listVerifiedEmailAddresses()
+                {
+                    return $this->lookup;
+                }
+            };
+        };
+
+        $denied = $handler(['access-quota' => $client($quotaResult('AccessDenied'))])
+            ->getConnectionInfo($connection('access-quota', 'sender@example.test'));
+        FsmtpTest::assert(strpos($denied['info'], 'connection_info_error') === false, 'no red connection error or sandbox warning for a denied quota');
+        FsmtpTest::assert(strpos($denied['info'], 'ses:GetSendQuota permission') !== false, 'neutral note names the optional permission');
+        FsmtpTest::assert(strpos($denied['info'], 'sender@example.test') !== false, 'configured sender still listed');
+
+        $broken = $handler(['access-broken' => $client($quotaResult('InvalidClientTokenId'))])
+            ->getConnectionInfo($connection('access-broken', 'sender@example.test'));
+        FsmtpTest::assert(strpos($broken['info'], 'Connection Error') !== false, 'other quota errors still show as a connection error');
+        FsmtpTest::assert(strpos($broken['info'], 'ses:GetSendQuota permission') === false, 'no permission note for other errors');
+    });
+
     FsmtpTest::case('SES repository guidance distinguishes required and optional IAM actions', function () {
         $readme = file_get_contents(dirname(__DIR__, 2) . '/readme.txt');
 

@@ -64,15 +64,24 @@ trait ValidatorTrait
             return true;
         }
 
-        $errorData = $lists->get_error_data();
-        $errorCode = isset($errorData['Error']['Code']) ? $errorData['Error']['Code'] : '';
-
-        if ($errorCode === 'AccessDenied') {
+        if ($this->isAccessDenied($lists)) {
             $this->identityLookupAccessDeniedFor = $this->identityLookupKey($connection);
             return true;
         }
 
         $this->throwValidationException(['api_error' => $lists->get_error_message()]);
+    }
+
+    /**
+     * SES v1 answers an action the IAM policy does not allow with Error.Code
+     * "AccessDenied". Bad credentials get their own codes (InvalidClientTokenId,
+     * SignatureDoesNotMatch), so this also means the key itself is valid.
+     */
+    protected function isAccessDenied($error)
+    {
+        $errorData = $error->get_error_data();
+
+        return isset($errorData['Error']['Code']) && $errorData['Error']['Code'] === 'AccessDenied';
     }
 
     protected function consumeIdentityLookupAccessDenied($connection)
