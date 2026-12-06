@@ -193,11 +193,20 @@ class Handler extends BaseHandler
         return array_values(array_filter($emails));
     }
 
+    /**
+     * The attachments for toSend's `attachments` field.
+     *
+     * An embedded image carries its cid as `content_id`, which makes toSend send
+     * it inline with that Content-ID, so the HTML's `cid:` reference shows it.
+     * toSend keeps the cid apart from the file name, so no renaming is needed.
+     */
     protected function getAttachments()
     {
         $attachments = [];
+        $rows = $this->getParam('attachments');
+        $contentIds = self::inlineContentIds($rows);
 
-        foreach ($this->getParam('attachments') as $attachment) {
+        foreach ($rows as $key => $attachment) {
             try {
                 $file = self::attachmentContent($attachment);
             } catch (\Exception $e) {
@@ -205,14 +214,54 @@ class Handler extends BaseHandler
                 continue;
             }
 
-            $attachments[] = [
-                'type'    => self::attachmentType($attachment),
-                'name'    => self::attachmentName($attachment),
+            $row = [
+                'type'    => self::toSendType(self::attachmentType($attachment)),
+                // toSend writes the name into name="..." and filename="..." unescaped.
+                'name'    => str_replace('"', '', self::attachmentName($attachment)),
                 'content' => trim(chunk_split(base64_encode($file), 76, "\n"))
             ];
+
+            if ($contentId = self::toSendContentId(isset($contentIds[$key]) ? $contentIds[$key] : '')) {
+                $row['content_id'] = $contentId;
+            }
+
+            $attachments[] = $row;
         }
 
         return $attachments;
+    }
+
+    /**
+     * A cid toSend accepts as `content_id`, or '' to send the part as a normal attachment.
+     *
+     * toSend refuses the whole email (422) for a content_id outside 1-250 printable
+     * ASCII characters, or holding < > " or a backslash, so such a cid is not sent.
+     *
+     * @param string $contentId
+     * @return string
+     */
+    protected static function toSendContentId($contentId)
+    {
+        $contentId = trim(trim((string) $contentId), '<>');
+
+        if (!preg_match('/^[\x21-\x7E]{1,250}$/', $contentId) || preg_match('/[<>"\\\\]/', $contentId)) {
+            return '';
+        }
+
+        return $contentId;
+    }
+
+    /**
+     * toSend allow-lists the MIME type and refuses the non-standard spellings of JPEG.
+     *
+     * @param string $type
+     * @return string
+     */
+    protected static function toSendType($type)
+    {
+        $type = strtolower((string) $type);
+
+        return in_array($type, ['image/jpg', 'image/pjpeg'], true) ? 'image/jpeg' : $type;
     }
 
     protected function getRequestHeaders()
