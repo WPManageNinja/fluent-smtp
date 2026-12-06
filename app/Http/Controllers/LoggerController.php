@@ -66,16 +66,24 @@ class LoggerController extends Controller
     {
         $this->verify();
 
-        try {
-            $this->app->addAction('wp_mail_failed', function($response) use ($logger, $request) {
-                $log = $logger->find($id = $request->get('id'));
-                $logger->updateLog(['retries' => $log['retries'] + 1], ['id' => $id]);
+        $retryFailed = function($response) use ($logger, $request) {
+            $log = $logger->find($id = $request->get('id'));
 
-                return $this->sendError([
-                    'message' => $response->get_error_message(),
-                    'errors' => $response->get_error_data()
-                ], $response->get_error_code());
-            });
+            if ($log) {
+                $logger->updateLog(['retries' => $log['retries'] + 1], ['id' => $id]);
+            }
+
+            return $this->sendError([
+                'message' => $response->get_error_message(),
+                'errors' => $response->get_error_data()
+            ], $response->get_error_code());
+        };
+
+        // Removed in finally: a listener left behind would count a later,
+        // unrelated wp_mail_failed in the same request against this row.
+        add_action('wp_mail_failed', $retryFailed);
+
+        try {
 
             $recipients = $this->sanitizeRecipients($request->get('recipients'));
 
@@ -116,6 +124,8 @@ class LoggerController extends Controller
             return $this->sendError([
                 'message' => $e->getMessage()
             ], $e->getCode());
+        } finally {
+            remove_action('wp_mail_failed', $retryFailed);
         }
     }
 
