@@ -221,7 +221,10 @@ class Handler extends BaseHandler
                 'content' => trim(chunk_split(base64_encode($file), 76, "\n"))
             ];
 
-            if ($contentId = self::toSendContentId(isset($contentIds[$key]) ? $contentIds[$key] : '')) {
+            $contentId = self::toSendContentId($attachment, isset($contentIds[$key]) ? $contentIds[$key] : '');
+
+            // A string compare: "0" is a valid cid (WordPress's list-keyed $embeds use cid:0).
+            if ($contentId !== '') {
                 $row['content_id'] = $contentId;
             }
 
@@ -232,17 +235,26 @@ class Handler extends BaseHandler
     }
 
     /**
-     * A cid toSend accepts as `content_id`, or '' to send the part as a normal attachment.
+     * The cid to send as `content_id`, or '' to send the part as a normal attachment.
      *
-     * toSend refuses the whole email (422) for a content_id outside 1-250 printable
-     * ASCII characters, or holding < > " or a backslash, so such a cid is not sent.
+     * The cid must be exactly the one the HTML uses: inlineContentIds() removes
+     * quotes and angle brackets, so a cid it changed is not sent, or the HTML's
+     * cid: would point at nothing. toSend refuses the whole email (422) for a
+     * content_id outside 1-250 printable ASCII characters, or holding < > " or a
+     * backslash, so such a cid is not sent either.
      *
-     * @param string $contentId
+     * @param array  $attachment One row of PHPMailer::getAttachments()
+     * @param string $contentId  Its cid from inlineContentIds(), '' for none.
      * @return string
      */
-    protected static function toSendContentId($contentId)
+    protected static function toSendContentId($attachment, $contentId)
     {
-        $contentId = trim(trim((string) $contentId), '<>');
+        $contentId = (string) $contentId;
+        $original = isset($attachment[7]) && is_scalar($attachment[7]) ? trim((string) $attachment[7]) : '';
+
+        if ($contentId === '' || $original !== $contentId) {
+            return '';
+        }
 
         if (!preg_match('/^[\x21-\x7E]{1,250}$/', $contentId) || preg_match('/[<>"\\\\]/', $contentId)) {
             return '';

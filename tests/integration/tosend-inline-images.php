@@ -79,13 +79,29 @@ return function () {
         $email->addStringEmbeddedImage('a', 'has space', 'a.png', 'base64', 'image/png');
         $email->addStringEmbeddedImage('b', str_repeat('x', 251), 'b.png', 'base64', 'image/png');
         $email->addStringEmbeddedImage('c', 'caf' . "\xC3\xA9", 'c.png', 'base64', 'image/png');
+        // inlineContentIds() strips these, which would send a cid the HTML does not use.
+        $email->addStringEmbeddedImage('d', 'logo"1', 'd.png', 'base64', 'image/png');
+        $email->addStringEmbeddedImage('e', '<wrapped>', 'e.png', 'base64', 'image/png');
 
         list(, $rows) = $send($email);
 
-        foreach (['a.png', 'b.png', 'c.png'] as $name) {
+        foreach (['a.png', 'b.png', 'c.png', 'd.png', 'e.png'] as $name) {
             FsmtpTest::assert(isset($rows[$name]), $name . ' is still sent');
             FsmtpTest::assert(!array_key_exists('content_id', $rows[$name] ?? []), $name . ' has no content_id');
         }
+    });
+
+    FsmtpTest::case('toSend sends cid 0 as content_id', function () use ($send, $mailer) {
+        FsmtpTest::requirePhpMailer();
+
+        // WordPress's list-keyed $embeds give the first image cid 0.
+        $email = $mailer();
+        $email->Body = '<img src="cid:0">';
+        $email->addStringEmbeddedImage('png-bytes', '0', 'first.png', 'base64', 'image/png');
+
+        list(, $rows) = $send($email);
+
+        FsmtpTest::assertSame('0', $rows['first.png']['content_id'] ?? null, 'cid 0 sent as content_id');
     });
 
     FsmtpTest::case('toSend strips double quotes from an attachment name', function () use ($send, $mailer) {
