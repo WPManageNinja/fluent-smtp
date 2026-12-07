@@ -61,8 +61,8 @@
                     first, then the sender, divided by a rule instead of two boxes. The
                     provider's settings decide whether the connection works, and the From
                     Email usually has to be on a domain verified there. Done with CSS
-                    `order`, so the markup stays as it was. A provider with a help sidebar
-                    (toSend) also gets that beside a new connection.
+                    in the markup too, so keyboard focus follows the order on screen. A
+                    provider with a help sidebar gets it beside the form.
                 -->
                 <!--
                     A new connection to a provider with a help sidebar (toSend) is laid out
@@ -72,7 +72,16 @@
                 -->
                 <div class="fss_wizard_layout" :class="{ has_sidebar: hasSidebar }">
                 <div class="fss_wizard_main">
-                <div class="fss_wizard_sections provider_first merged">
+                <div class="fss_wizard_sections merged">
+                <div v-if="connection.provider != 'default'" class="fss_config_section fss_provider_section">
+                    <component
+                        :errors="errors"
+                        :is="connection.provider"
+                        :connection="connection"
+                        :provider="providers[connection.provider]"
+                        :is_new="is_new"
+                    />
+                </div>
 
                 <div class="fss_config_section">
                     <h2 class="fs_config_title">{{ $t('Sender Settings') }}</h2>
@@ -154,15 +163,6 @@
                         </el-col>
                     </el-row>
                 </div>
-                <div v-if="connection.provider != 'default'" class="fss_config_section fss_provider_section">
-                    <component
-                        :errors="errors"
-                        :is="connection.provider"
-                        :connection="connection"
-                        :provider="providers[connection.provider]"
-                        :is_new="is_new"
-                    />
-                </div>
                 <!--
                     A provider's caveat - "not recommended for mass marketing" - which
                     was set at 16px, larger than the form's own labels and every heading
@@ -176,7 +176,7 @@
                 </el-button>
                 </div>
                 <aside v-if="hasSidebar" class="fss_wizard_sidebar">
-                    <component :is="sidebarComponent" :connection="connection" :provider="providers[connection.provider]"/>
+                    <component :is="sidebarComponent" :connection="connection" :provider="providers[connection.provider]" :is_new="!connection_key"/>
                 </aside>
                 </div>
             </template>

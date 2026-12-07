@@ -5,7 +5,7 @@
         trial, then a monthly plan; there is no free tier, and no deliverability claims.
     -->
     <div class="tosend_sidebar">
-        <div v-if="!hasKey" class="fss_sidebar_card">
+        <div v-if="showIntro" class="fss_sidebar_card">
             <h3>{{ $t('New to toSend?') }}</h3>
             <p>{{ $t('Transactional and opt-in marketing email for WordPress sites.') }}</p>
             <ul class="tosend_facts">
@@ -27,10 +27,12 @@ import ProviderHelp from '../ProviderHelp.vue';
 export default {
     name: 'TosendSidebar',
     components: { ProviderHelp },
-    props: ['connection', 'provider'],
+    props: ['connection', 'provider', 'is_new'],
     computed: {
-        hasKey() {
-            return this.connection.key_store === 'wp_config' || !!this.connection.api_key;
+        // Only on a new connection, and only until a key is entered: an existing
+        // connection whose key is being replaced is already a toSend account.
+        showIntro() {
+            return !!this.is_new && this.connection.key_store !== 'wp_config' && !this.connection.api_key;
         },
         signupUrl() {
             return 'https://dash.tosend.com/register?utm_source=fluentsmtp&utm_medium=plugin&utm_campaign=connection-form';

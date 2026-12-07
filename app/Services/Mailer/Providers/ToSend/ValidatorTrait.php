@@ -115,7 +115,8 @@ trait ValidatorTrait
             $verifiedDomains = [];
 
             foreach ((array) Arr::get($body, 'domains', []) as $domain) {
-                if (is_array($domain) && Arr::get($domain, 'verification_status') === 'verified') {
+                if (is_array($domain) && Arr::get($domain, 'verification_status') === 'verified'
+                    && is_string(Arr::get($domain, 'domain_name')) && $domain['domain_name'] !== '') {
                     $verifiedDomains[] = $domain['domain_name'];
                 }
             }

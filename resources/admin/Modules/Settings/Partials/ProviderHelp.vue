@@ -1,7 +1,8 @@
 <template>
     <!--
         The steps to get a provider's keys, from its `help` entry in config.php. The
-        strings are the plugin's own, with links built there, so v-html is safe here.
+        text and link labels are escaped there (esc_html__) and the links are the
+        plugin's own, so a translation cannot add markup to what v-html renders.
     -->
     <div v-if="help" class="fss_sidebar_card">
         <h3>{{ help.title }}</h3>
@@ -15,7 +16,7 @@
 <script>
 export default {
     name: 'ProviderHelp',
-    props: ['provider', 'connection'],
+    props: ['provider', 'connection', 'is_new'],
     computed: {
         /*
          * A link with Cloudflare's `:account` placeholder makes the user pick an account.

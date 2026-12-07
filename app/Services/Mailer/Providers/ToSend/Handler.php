@@ -406,7 +406,8 @@ class Handler extends BaseHandler
         $now = $now === null ? time() : (int) $now;
         $canSend = !array_key_exists('can_send', $billing) || $billing['can_send'] !== false;
         $until = !empty($billing['valid_until']) && is_string($billing['valid_until']) ? strtotime($billing['valid_until']) : false;
-        $date = $until ? date_i18n(get_option('date_format') ?: 'F j, Y', $until) : '';
+        // wp_date() shows the moment in the site's timezone; date_i18n() would format it as UTC.
+        $date = $until ? wp_date(get_option('date_format') ?: 'F j, Y', $until) : '';
 
         $rows = [[__('Plan', 'fluent-smtp'), $labels[$status]]];
 

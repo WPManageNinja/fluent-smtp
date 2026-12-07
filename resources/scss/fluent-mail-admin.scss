@@ -689,9 +689,8 @@ span.fss_header_action_right {
       }
     }
 
-    /* Shown first, so no rule above it; nor above the sender when it is alone (PHP mail). */
-    .fss_wizard_sections.merged > .fss_provider_section,
-    .fss_wizard_sections.merged > .fss_config_section:only-child {
+    /* The first section, the provider's or the sender alone (PHP mail), has no rule above it. */
+    .fss_wizard_sections.merged > .fss_config_section:first-child {
       border-top: 0;
       padding-top: 0;
     }
@@ -744,10 +743,6 @@ span.fss_header_action_right {
   .fss_wizard_sections {
     display: flex;
     flex-direction: column;
-
-    &.provider_first .fss_provider_section {
-      order: -1;
-    }
   }
 
   /* First run: the chosen service as the form's heading - mark, name, and the way back. */
@@ -1031,4 +1026,13 @@ span.fss_header_action_right {
 
 .fss_about {
   margin-bottom: 20px;
+}
+
+/*
+ * The Add/Edit Connection page caps its column at 880px for a form alone. With the
+ * help sidebar beside the form, that left two-column rows about 230px each, so the
+ * column widens to fit both.
+ */
+.fsm_form_column:has(.fss_wizard_layout.has_sidebar) {
+  max-width: 1240px;
 }

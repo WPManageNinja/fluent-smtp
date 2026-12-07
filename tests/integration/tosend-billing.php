@@ -84,4 +84,31 @@ return function () {
         FsmtpTest::assert(strpos($html, 'fss_tosend_billing_notice is_info') !== false, 'trial notice rendered');
         FsmtpTest::assert(strpos($html, 'Free trial') !== false && strpos($html, 'Trial emails left') !== false, 'plan rows rendered');
     });
+    FsmtpTest::case('toSend billing: the date is shown in the site timezone', function () {
+        $saved = get_option('timezone_string');
+        update_option('timezone_string', 'America/New_York');
+        try {
+            // 02:00 UTC on Dec 8 is the evening of Dec 7 in New York.
+            $s = ToSendHandler::billingSummary(['status' => 'trial', 'valid_until' => '2026-12-08T02:00:00Z', 'trial_emails_left' => 1, 'can_send' => true], strtotime('2026-12-01T00:00:00Z'));
+            FsmtpTest::assertSame(wp_date(get_option('date_format') ?: 'F j, Y', strtotime('2026-12-07T21:00:00-05:00')), $s['rows'][1][1], 'local date');
+        } finally {
+            update_option('timezone_string', $saved);
+        }
+    });
+
+    FsmtpTest::case('help steps: a translation cannot add markup', function () {
+        $inject = function ($translation, $text, $domain) {
+            return $domain === 'fluent-smtp' && strpos($text, 'Paste it here and save.') === 0 ? '<img src=x onerror=alert(1)>' : $translation;
+        };
+        add_filter('gettext', $inject, 10, 3);
+        try {
+            $providers = include FLUENTMAIL_PLUGIN_PATH . 'app/Services/Mailer/Providers/config.php';
+        } finally {
+            remove_filter('gettext', $inject, 10);
+        }
+        $steps = implode("\n", (array) $providers['providers']['sendgrid']['help']['steps']) . implode("\n", (array) $providers['providers']['tosend']['help']['steps']);
+        FsmtpTest::assert(strpos($steps, '<img') === false, 'no raw tag from a translation');
+        FsmtpTest::assert(strpos($steps, '&lt;img') !== false, 'the translation is escaped');
+        FsmtpTest::assert(strpos($providers['providers']['tosend']['help']['steps'][1], '<a href="https://dash.tosend.com/app/api-keys"') !== false, 'the plugin\'s own link is kept');
+    });
 };

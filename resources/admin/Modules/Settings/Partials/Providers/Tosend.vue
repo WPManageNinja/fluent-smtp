@@ -6,28 +6,25 @@
             Where the key is kept, as two plain choices. The help for getting a key, and
             what toSend is, sit in TosendSidebar on a new connection, so this stays a form.
         -->
-        <p class="tosend_field_label">{{ $t('Where should FluentSMTP keep it?') }}</p>
-        <div class="tosend_store_options" role="radiogroup">
-            <button type="button" role="radio" class="tosend_store_option"
-                    :class="{ is_active: connection.key_store !== 'wp_config' }"
-                    :aria-checked="connection.key_store !== 'wp_config'"
-                    @click="connection.key_store = 'db'">
-                <span class="tosend_store_dot"></span>
+        <p class="tosend_field_label" id="tosend-store-label">{{ $t('Where should FluentSMTP keep it?') }}</p>
+        <!-- Native radios, so arrow keys move between the two and the label names the group. -->
+        <div class="tosend_store_options" role="radiogroup" aria-labelledby="tosend-store-label">
+            <label class="tosend_store_option" :class="{ is_active: connection.key_store !== 'wp_config' }">
+                <input type="radio" class="tosend_store_input" name="tosend_key_store" value="db" v-model="connection.key_store"/>
+                <span class="tosend_store_dot" aria-hidden="true"></span>
                 <span>
                     <strong>{{ $t('In the database') }}</strong>
                     <span>{{ $t('Paste it below. Encrypted with your WordPress SALT keys.') }}</span>
                 </span>
-            </button>
-            <button type="button" role="radio" class="tosend_store_option"
-                    :class="{ is_active: connection.key_store === 'wp_config' }"
-                    :aria-checked="connection.key_store === 'wp_config'"
-                    @click="connection.key_store = 'wp_config'">
-                <span class="tosend_store_dot"></span>
+            </label>
+            <label class="tosend_store_option" :class="{ is_active: connection.key_store === 'wp_config' }">
+                <input type="radio" class="tosend_store_input" name="tosend_key_store" value="wp_config" v-model="connection.key_store"/>
+                <span class="tosend_store_dot" aria-hidden="true"></span>
                 <span>
                     <strong>{{ $t('In wp-config.php') }}</strong>
                     <span>{{ $t('Define a constant. The key never enters the database.') }}</span>
                 </span>
-            </button>
+            </label>
         </div>
 
         <template v-if="connection.key_store == 'db'">
@@ -121,6 +118,10 @@ export default {
         };
     },
     created() {
+        // A connection saved without a store (or with an empty one) keeps its key in the database.
+        if (this.connection.key_store !== 'wp_config') {
+            this.connection.key_store = 'db';
+        }
         if (!Array.isArray(this.connection.additional_senders)) {
             this.connection.additional_senders = [];
         }
@@ -190,6 +191,7 @@ export default {
 }
 
 .tosend_store_option {
+    position: relative;
     display: flex;
     align-items: flex-start;
     gap: 10px;
@@ -220,6 +222,17 @@ export default {
         border-color: var(--fsm-accent);
         box-shadow: 0 0 0 1px var(--fsm-accent);
     }
+}
+
+.tosend_store_input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.tosend_store_option:focus-within {
+    outline: 2px solid var(--fsm-accent);
+    outline-offset: 2px;
 }
 
 .tosend_store_dot {
