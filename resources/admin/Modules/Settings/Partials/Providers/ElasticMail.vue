@@ -42,9 +42,10 @@
 
         <span class="small-help-text" style="display:block;margin-top:-10px">
             {{ $t('Get an API key from Elastic Email: ') }}
-            <a target="_blank" href="https://elasticemail.com/account#/settings/new/manage-api">{{
+            <a target="_blank" href="https://app.elasticemail.com/">{{
                     $t('Get API Key.')
                 }}</a>
+            {{ $t('The key needs permission to send email and to view the account.') }}
         </span>
 
         <el-row class="fsmtp_compact" :gutter="30">
@@ -56,6 +57,9 @@
                         <el-radio value="transactional">{{ $t('Transactional') }}</el-radio>
                         <el-radio value="marketing">{{ $t('Marketing') }}</el-radio>
                     </el-radio-group>
+                    <span class="small-help-text" style="display:block">
+                        {{ $t('Marketing emails get an unsubscribe link from Elastic Email, and every recipient, CC and BCC included, gets a copy of their own. Emails with their own List-Unsubscribe header, such as newsletters, are always sent as marketing.') }}
+                    </span>
                 </el-form-item>
             </el-col>
         </el-row>

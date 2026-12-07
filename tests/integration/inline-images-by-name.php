@@ -74,10 +74,15 @@ return function () {
     };
 
     $elastic = function ($html, callable $build, $isHtml = true) use ($send) {
-        $request = $send(ElasticHandler::class, 'https://api.elasticemail.com/', 200, '{"success":true,"data":{"messageid":"suite"}}', $html, $build, $isHtml);
-        $body = (string) $request['body'];
-        preg_match_all('/name="attachments(\d+)"; filename="([^"]*)"/', $body, $names);
-        return ['body' => $body, 'names' => $names[2], 'fields' => $names[1], 'table' => $request['suite_table']];
+        $request = $send(ElasticHandler::class, 'https://api.elasticemail.com/', 200, '{"TransactionID":"suite","MessageID":"suite"}', $html, $build, $isHtml);
+        $json = json_decode((string) $request['body'], true);
+        $files = (array) ($json['Content']['Attachments'] ?? []);
+        // The request's text as a test reads it: each body part, then each file's bytes.
+        $body = implode("\n", array_column((array) ($json['Content']['Body'] ?? []), 'Content'));
+        foreach ($files as $file) {
+            $body .= "\n" . base64_decode($file['BinaryContent']);
+        }
+        return ['body' => $body, 'names' => array_column($files, 'Name'), 'table' => $request['suite_table']];
     };
 
     FsmtpTest::case('Brevo: a quoted src is pointed at a generated name, and the attachment carries that name', function () use ($brevo, $brevoNames, $image, $png) {
@@ -414,7 +419,7 @@ return function () {
         }
     });
 
-    FsmtpTest::case('Elastic Email: each part keeps its own field number, even when one before it cannot be read', function () use ($elastic, $image, $png) {
+    FsmtpTest::case('Elastic Email: an image that cannot be read is left out, and the rest keep their names', function () use ($elastic, $image, $png) {
         $path = wp_upload_dir()['basedir'] . '/' . FsmtpTest::uniq('fsmtp-gone') . '.png';
         file_put_contents($path, $png);
         $sent = $elastic('<img src="cid:a"><img src="cid:b"><img src="cid:c">', function ($m) use ($image, $path) {
@@ -424,7 +429,6 @@ return function () {
             $image($m, 'c', 'c.png');
         });
         FsmtpTest::assertSame(['a', 'c'], $sent['names'], 'names');
-        FsmtpTest::assertSame(['1', '3'], $sent['fields'], 'field numbers');
     });
 
     FsmtpTest::case('Elastic Email: the log row keeps the original HTML, which a resend uses', function () use ($elastic, $image) {

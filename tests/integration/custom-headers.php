@@ -329,17 +329,13 @@ return function () {
         ], $fields, 'Mailgun h: fields');
 
         $elastic = $send(new \FluentMail\App\Services\Mailer\Providers\ElasticMail\Handler(), $email(), 'https://api.elasticemail.com/', $ok);
-        preg_match_all('/name=(headers_[^\r\n]+)\r\n\r\n([^\r\n]*)\r\n/', $elastic['request'], $parts, PREG_SET_ORDER);
-        $fields = [];
-        foreach ($parts as $part) {
-            $fields[$part[1]] = $part[2];
-        }
+        $elasticBody = json_decode($elastic['request'], true);
         FsmtpTest::assertSame([
-            'headers_List-Unsubscribe' => 'List-Unsubscribe: ' . $unsubscribe,
-            'headers_X-Utf8'           => 'X-Utf8: Zoë Bücher 例え',
-            'headers_X-Empty'          => 'X-Empty: ',
-            'headers_X-Repeat'         => 'X-Repeat: second',
-        ], $fields, 'Elastic Email headers_ parts');
+            'List-Unsubscribe' => $unsubscribe,
+            'X-Utf8'           => 'Zoë Bücher 例え',
+            'X-Empty'          => '',
+            'X-Repeat'         => 'second',
+        ], $elasticBody['Content']['Headers'] ?? null, 'Elastic Email Content.Headers');
 
         $postmark = json_decode($send(new \FluentMail\App\Services\Mailer\Providers\Postmark\Handler(), $email(), 'https://api.postmarkapp.com/', $ok)['request'], true);
         FsmtpTest::assertSame([

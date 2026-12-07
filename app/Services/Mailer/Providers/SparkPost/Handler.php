@@ -252,17 +252,6 @@ class Handler extends BaseHandler
         return $data;
     }
 
-    protected function hasListUnsubscribe()
-    {
-        foreach ((array) $this->getParam('custom_headers', []) as $header) {
-            if (strtolower(trim($header['key'])) === 'list-unsubscribe') {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     protected function getCustomEmailHeaders()
     {
         return [
