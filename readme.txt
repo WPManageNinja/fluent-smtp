@@ -356,7 +356,6 @@ We use Patchstack to manage security reports. <a href="https://patchstack.com/da
 
 = 2.5.0 (Date: Dec 07, 2026) =
 - Redesigned the connection form, with a sidebar of setup steps for every email service
-- Added toSend as the recommended provider, with its plan status in the connection details
 - Moved Elastic Email to its v4 API, and added the SparkPost EU region and the remaining Amazon SES regions
 - Added custom headers on Brevo and SMTP2GO, inline images on toSend, Brevo and Elastic Email, and the SMTP server's reason for a failed send
 - Improved security: the Elastic Email and toSend API keys are sent in a header, not the URL
