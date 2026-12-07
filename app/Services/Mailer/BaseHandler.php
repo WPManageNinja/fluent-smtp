@@ -694,6 +694,85 @@ class BaseHandler
     }
 
     /**
+     * Converts the strings in a request payload from the email's charset to UTF-8,
+     * for providers that take JSON, which must be UTF-8. A site whose mail charset
+     * is ISO-8859-1, say, would otherwise lose its accented letters.
+     *
+     * Text is converted from the charset it is known to be in, whatever its bytes
+     * look like: ISO-2022-JP, for one, is plain ASCII bytes that also read as valid
+     * UTF-8, so guessing from the bytes is wrong. The caller passes the charset of
+     * the text's origin (the message's, or the site's for text from settings).
+     *
+     * @param mixed $value
+     * @param string $charset The charset the text is in.
+     * @param string[] $skip Keys left alone (base64 file contents, or fields handled separately).
+     * @return mixed
+     */
+    protected static function toUtf8($value, $charset, array $skip = [])
+    {
+        if (is_string($value)) {
+            $charset = strtoupper(trim((string) $charset));
+            if ($charset === '' || $charset === 'UTF-8' || $charset === 'UTF8' || $charset === 'US-ASCII') {
+                return $value;
+            }
+
+            /*
+             * mbstring does not know every charset a site may use (Windows-1250, say),
+             * and on PHP 8 it throws a ValueError for one it does not know, which the
+             * @ does not catch. That case falls through to iconv.
+             */
+            if (function_exists('mb_convert_encoding')) {
+                try {
+                    $converted = @mb_convert_encoding($value, 'UTF-8', $charset);
+                    if (is_string($converted)) {
+                        return $converted;
+                    }
+                } catch (\Throwable $e) {
+                    // Not a charset mbstring knows: try iconv.
+                }
+            }
+            if (function_exists('iconv')) {
+                $converted = @iconv($charset, 'UTF-8//IGNORE', $value);
+                if (is_string($converted) && ($converted !== '' || $value === '')) {
+                    return $converted;
+                }
+            }
+
+            // Neither knows the charset: JSON encoding replaces any invalid bytes.
+            return $value;
+        }
+
+        if (is_array($value)) {
+            foreach ($value as $key => $item) {
+                if (!in_array($key, $skip, true)) {
+                    $value[$key] = self::toUtf8($item, $charset, $skip);
+                }
+            }
+        }
+
+        return $value;
+    }
+
+    /**
+     * Whether the email carries its own List-Unsubscribe header, which marks it as
+     * bulk mail such as a newsletter. Providers that split transactional from
+     * marketing mail (SparkPost, Elastic Email) send such an email as marketing,
+     * whatever the connection's Email Type says.
+     *
+     * @return bool
+     */
+    protected function hasListUnsubscribe()
+    {
+        foreach ($this->getCustomHeaderList() as $header) {
+            if (isset($header['key']) && strtolower(trim((string) $header['key'])) === 'list-unsubscribe') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * The log row's `extra` column.
      *
      * The custom headers are added after the sanitiser on purpose: it erases

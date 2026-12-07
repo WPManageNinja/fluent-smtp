@@ -55,7 +55,7 @@ return function () {
         $mailer->Body = '<p>Body</p>';
 
         $requests = [];
-        FsmtpTest::interceptHttp($capture($requests, '{"success":true,"data":{"transactionid":"t","messageid":"m"}}'));
+        FsmtpTest::interceptHttp($capture($requests, '{"TransactionID":"t","MessageID":"m"}'));
         add_filter('fluentmail_will_log_email', '__return_false', PHP_INT_MAX);
         try {
             (new Handler())->setSettings($settings)->setPhpMailer($mailer)->send();
@@ -66,14 +66,14 @@ return function () {
 
         FsmtpTest::assertSame(1, count($requests), 'one Elastic Email request');
         if ($requests) {
-            FsmtpTest::assertSame('https://api.elasticemail.com/v2/email/send', $requests[0]['url'], 'send URL');
+            FsmtpTest::assertSame('https://api.elasticemail.com/v4/emails/transactional', $requests[0]['url'], 'send URL');
             $assertKeyInHeaderOnly($requests[0], 'send');
         }
     });
 
     FsmtpTest::case('Elastic Email connection check carries the API key in a header, not the URL', function () use ($settings, $capture, $assertKeyInHeaderOnly) {
         $requests = [];
-        FsmtpTest::interceptHttp($capture($requests, '{"success":true,"data":{}}'));
+        FsmtpTest::interceptHttp($capture($requests, '{"Identity":{}}'));
         try {
             $result = (new Handler())->checkConnection($settings);
         } finally {
@@ -83,7 +83,7 @@ return function () {
         FsmtpTest::assert($result !== false, 'connection check passes on a successful response');
         FsmtpTest::assertSame(1, count($requests), 'one Elastic Email request');
         if ($requests) {
-            FsmtpTest::assertSame('https://api.elasticemail.com/v2/account/profileoverview', $requests[0]['url'], 'connection check URL');
+            FsmtpTest::assertSame('https://api.elasticemail.com/v4/account', $requests[0]['url'], 'connection check URL');
             $assertKeyInHeaderOnly($requests[0], 'connection check');
         }
     });

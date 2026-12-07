@@ -249,6 +249,20 @@ return function () {
         );
     });
 
+    FsmtpTest::case('the alert log link is the one already delivered: failed emails for a failure, the whole log after a fallback', function () {
+        // resources/admin/routes.js: these hashes sit in alerts people have already received.
+        FsmtpTest::assertSame(
+            admin_url('options-general.php?page=fluent-mail#/logs?per_page=10&page=1&status=failed&search='),
+            NotificationHelper::getLogsUrl(false),
+            'failure log link'
+        );
+        FsmtpTest::assertSame(
+            admin_url('options-general.php?page=fluent-mail#/logs?per_page=10&page=1&search='),
+            NotificationHelper::getLogsUrl(true),
+            'fallback log link'
+        );
+    });
+
     FsmtpTest::case('slack alert block gains fallback wording and a plain logs link when delivered by fallback', function () {
         $handler = new class {
             public function getSetting($key) { return 'smtp'; }

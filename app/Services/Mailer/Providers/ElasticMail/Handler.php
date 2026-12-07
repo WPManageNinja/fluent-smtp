@@ -9,11 +9,12 @@ class Handler extends BaseHandler
 {
     use ValidatorTrait;
 
-    protected $boundary = '';
-
-    protected $postbody = [];
-
-    protected $url = 'https://api.elasticemail.com/v2/';
+    /*
+     * Elastic Email REST API v4 (api.elasticemail.com/public/v4/swagger). v2, which
+     * this used before, is deprecated. The key goes in a header, never the URL:
+     * URLs end up in server, proxy and HTTP-logging plugin logs.
+     */
+    protected $url = 'https://api.elasticemail.com/v4/';
 
     public function send()
     {
@@ -26,78 +27,123 @@ class Handler extends BaseHandler
 
     public function postSend()
     {
-        $this->boundary = hash('sha256', uniqid('', true));
-        $this->postbody = [];
-
-        $replyTo = $this->getReplyTo();
-
-        $postData = [
-            'subject'         => $this->getSubject(),
-            'from'            => $this->getParam('sender_email'),
-            'fromName'        => $this->getParam('sender_name'),
-            'replyTo'         => Arr::get($replyTo, 'email'),
-            'replyToName'     => Arr::get($replyTo, 'name'),
-            'msgTo'           => $this->getToFormatted(),
-            'msgCC'           => $this->getCcFormatted(), // with ; separated or null
-            'msgBcc'          => $this->getBccFormatted(), // with ; separated or null
-            'bodyHtml'        => '',
-            'bodyText'        => '',
-            'charset'         => $this->phpMailer->CharSet,
-            'encodingType'    => 0,
-            'isTransactional' => ($this->getSetting('mail_type') == 'transactional') ? true : false
-        ];
-
+        $html = '';
+        $text = '';
         $contentType = $this->getHeader('content-type');
 
         if ($contentType == 'text/html') {
-            $postData['bodyHtml'] = $this->getBody();
+            $html = (string) $this->getBody();
         } else if ($contentType == 'multipart/alternative') {
-            $postData['bodyHtml'] = $this->getBody();
-            $postData['bodyText'] = $this->phpMailer->AltBody;
+            $html = (string) $this->getBody();
+            $text = (string) $this->phpMailer->AltBody;
         } else {
-            $postData['bodyText'] = $this->getBody();
+            $text = (string) $this->getBody();
         }
 
+        $parts = $this->attachmentParts($html);
+        $html = $parts['html'];
+
+        // JSON is UTF-8, so every text goes as UTF-8, converted below from the
+        // email's charset; v2's form fields carried the raw bytes and the charset.
+        $charset = (string) $this->phpMailer->CharSet;
+        $body = [];
+        if ($html !== '') {
+            $body[] = ['ContentType' => 'HTML', 'Charset' => 'utf-8', 'Content' => $html];
+        }
+        if ($text !== '' || !$body) {
+            $body[] = ['ContentType' => 'PlainText', 'Charset' => 'utf-8', 'Content' => $text];
+        }
+
+        $content = [
+            'From'    => self::formatAddress($this->getParam('sender_email'), (string) $this->getParam('sender_name')),
+            'Subject' => $this->getSubject(),
+            'Body'    => $body,
+        ];
+
+        if ($replyTo = $this->getReplyToFormatted()) {
+            $content['ReplyTo'] = $replyTo;
+        }
+
+        // A name => value object; v2 took "Name: value" form fields.
+        $headers = [];
         foreach ($this->getCustomHeaderList() as $header) {
             $key = trim($header['key']);
-            $postData['headers_' . $key] = $key . ': ' . trim($header['value']);
+            if ($key !== '' && strtolower($key) !== 'reply-to') {
+                $headers[$key] = trim($header['value']);
+            }
+        }
+        if ($headers) {
+            $content['Headers'] = (object) $headers;
         }
 
-        $parts = $this->attachmentParts($postData['bodyHtml']);
-        $postData['bodyHtml'] = $parts['html'];
-
-        $this->parseAllPostData($postData);
-        $this->setAttachments($parts['files']);
+        if ($parts['files']) {
+            $content['Attachments'] = [];
+            foreach ($parts['files'] as $file) {
+                $content['Attachments'][] = [
+                    'BinaryContent' => base64_encode($file['content']),
+                    'Name'          => $file['name'],
+                    'ContentType'   => $file['type'],
+                ];
+            }
+        }
         unset($parts); // the request body now holds the file contents
-        $this->postbody[] = '--' . $this->boundary . '--';
 
-        $actualData = implode('', $this->postbody);
+        /*
+         * v4 has no transactional flag: the endpoint sets the type. Transactional
+         * mail goes to /emails/transactional, which keeps To, CC and BCC as they
+         * are. Marketing mail goes to /emails, which has no CC or BCC and sends
+         * each recipient a copy of their own, so every address is a recipient.
+         * An email with its own List-Unsubscribe header (a newsletter) is
+         * marketing whatever the setting says, as on SparkPost; Elastic Email
+         * documents that List-Unsubscribe cannot be passed in transactional mail.
+         */
+        if ($this->getSetting('mail_type') == 'marketing' || $this->hasListUnsubscribe()) {
+            $endpoint = 'emails';
+            $payload = ['Recipients' => $this->marketingRecipients(), 'Content' => $content];
+        } else {
+            $endpoint = 'emails/transactional';
+            $recipients = ['To' => $this->addressStrings($this->getParam('to'))];
+            if ($cc = $this->addressStrings($this->getCarbonCopy())) {
+                $recipients['CC'] = $cc;
+            }
+            if ($bcc = $this->addressStrings($this->getBlindCarbonCopy())) {
+                $recipients['BCC'] = $bcc;
+            }
+            $payload = ['Recipients' => $recipients, 'Content' => $content];
+        }
+
+        /*
+         * Each text from the charset it is in. Message text (subject, body,
+         * recipients, Reply-To, headers) is in the message's charset. The sender name
+         * is in the site's charset when it comes from the connection settings (as
+         * setFrom() takes it: Force Sender Name, or a name left as "WordPress"),
+         * and in the message's otherwise. Attachment names are in the message's
+         * charset too: PHPMailer writes them with encodeHeader(), which uses CharSet.
+         */
+        $fromCharset = $this->senderNameFromSettings() ? (string) get_option('blog_charset') : $charset;
+        $payload = self::toUtf8($payload, $charset, ['BinaryContent', 'From']);
+        $payload['Content']['From'] = self::toUtf8($payload['Content']['From'], $fromCharset);
 
         try {
-            // The key goes in a header, never the URL: URLs end up in server, proxy and HTTP-logging plugin logs.
-            $response = wp_remote_post($this->url . 'email/send', array(
-                    'method'  => 'POST',
-                    'headers' => array(
-                        'content-type'          => 'multipart/form-data; boundary=' . $this->boundary,
-                        'X-ElasticEmail-ApiKey' => $this->getSetting('api_key')
-                    ),
-                    'body'    => $actualData
-                )
-            );
+            $response = wp_remote_post($this->url . $endpoint, array_merge($this->getDefaultParams(), [
+                'headers' => $this->getRequestHeaders(),
+                'body'    => wp_json_encode($payload),
+            ]));
+            unset($payload);
 
             if (is_wp_error($response)) {
                 $returnResponse = new \WP_Error($response->get_error_code(), $response->get_error_message(), $response->get_error_messages());
             } else {
-                $responseBody = wp_remote_retrieve_body($response);
-                $responseBody = \json_decode($responseBody, true);
+                $code = (int) wp_remote_retrieve_response_code($response);
+                $responseBody = json_decode(wp_remote_retrieve_body($response), true);
 
-                if (!$responseBody['success']) {
-                    $returnResponse = new \WP_Error('api_error', $responseBody['error'], $responseBody);
-                } else {
+                if ($code >= 200 && $code < 300) {
                     $returnResponse = [
-                        'code'    => 200,
+                        'code'    => $code,
                         'message' => $responseBody
                     ];
+                } else {
+                    $returnResponse = new \WP_Error('api_error', $this->errorMessage($responseBody, $code), $responseBody);
                 }
             }
         } catch (\Exception $exception) {
@@ -109,109 +155,85 @@ class Handler extends BaseHandler
         return $this->handleResponse($this->response);
     }
 
-    protected function parseAllPostData($data)
+    // Whether setFrom() took the sender name from the connection settings.
+    protected function senderNameFromSettings()
     {
-        foreach ($data as $key => $item) {
-            if (empty($item)) {
+        $name = (string) $this->getSetting('sender_name');
+
+        return $name !== '' && (string) $this->getParam('sender_name') === $name
+            && ($this->getSetting('force_from_name') == 'yes' || $this->phpMailer->FromName == 'WordPress' || $this->phpMailer->FromName === $name);
+    }
+
+    /**
+     * v4 answers an error with {"Error": "..."}; some statuses (409, 503) may
+     * come without a body.
+     *
+     * @param mixed $responseBody
+     * @param int $code
+     * @return string
+     */
+    protected function errorMessage($responseBody, $code)
+    {
+        if (is_array($responseBody) && !empty($responseBody['Error']) && is_string($responseBody['Error'])) {
+            return $responseBody['Error'];
+        }
+
+        /* translators: %d: HTTP status code */
+        return sprintf(__('Elastic Email returned HTTP %d.', 'fluent-smtp'), $code);
+    }
+
+    /**
+     * Addresses as "Name <email>" strings, the form v4 documents for From and
+     * ReplyTo; a live send showed To, CC and BCC take it too.
+     *
+     * @param mixed $addresses
+     * @return string[]
+     */
+    protected function addressStrings($addresses)
+    {
+        $list = [];
+
+        foreach ((array) $addresses as $address) {
+            if (empty($address['email'])) {
                 continue;
             }
-            if (is_array($item)) {
-                $this->parseAllPostData($item);
-            } else {
-                $this->postbody[] = '--' . $this->boundary . "\r\n" . 'Content-Disposition: form-data; name=' . $key . "\r\n\r\n" . $item . "\r\n";
+            $list[] = self::formatAddress($address['email'], isset($address['name']) ? (string) $address['name'] : '');
+        }
+
+        return $list;
+    }
+
+    // Every Reply-To address, comma separated; v2 took only the first.
+    protected function getReplyToFormatted()
+    {
+        return implode(',', $this->addressStrings($this->getParam('headers.reply-to')));
+    }
+
+    /**
+     * /emails takes recipients as [{Email}], with no names and no CC or BCC.
+     *
+     * @return array[]
+     */
+    protected function marketingRecipients()
+    {
+        $recipients = [];
+        $seen = [];
+
+        foreach ([(array) $this->getParam('to'), (array) $this->getCarbonCopy(), (array) $this->getBlindCarbonCopy()] as $list) {
+            foreach ($list as $address) {
+                if (empty($address['email'])) {
+                    continue;
+                }
+                $key = strtolower($address['email']);
+                if (isset($seen[$key])) {
+                    continue;
+                }
+                $seen[$key] = true;
+                $recipients[] = ['Email' => $address['email']];
             }
         }
-    }
 
-    protected function getFrom()
-    {
-        $from = [
-            'email' => $this->getParam('sender_email')
-        ];
-
-        if ($name = $this->getParam('sender_name')) {
-            $from['name'] = $name;
-        }
-
-        return $from;
-    }
-
-    protected function getReplyTo()
-    {
-        if ($replyTo = $this->getParam('headers.reply-to')) {
-            return reset($replyTo);
-        }
-        return [
-            'name'  => '',
-            'email' => ''
-        ];
-    }
-
-    protected function getCcFormatted()
-    {
-        $ccs = $this->getCarbonCopy();
-        if (!$ccs) {
-            return null;
-        }
-
-        $ccs = array_filter($ccs);
-
-        $toFormatted = [];
-        foreach ($ccs as $toEmail) {
-            if (!empty($toEmail['name'])) {
-                $string = $toEmail['name'] . ' <' . $toEmail['email'] . '>';
-            } else {
-                $string = $toEmail['email'];
-            }
-            $toFormatted[] = $string;
-        }
-
-        $toFormatted = array_filter($toFormatted);
-
-        return implode(';', $toFormatted);
-    }
-
-    protected function getBccFormatted()
-    {
-        $ccs = $this->getBlindCarbonCopy();
-        if (!$ccs) {
-            return null;
-        }
-
-        $ccs = array_filter($ccs);
-
-        $toFormatted = [];
-        foreach ($ccs as $toEmail) {
-            if (!empty($toEmail['name'])) {
-                $string = $toEmail['name'] . ' <' . $toEmail['email'] . '>';
-            } else {
-                $string = $toEmail['email'];
-            }
-            $toFormatted[] = $string;
-        }
-
-        $toFormatted = array_filter($toFormatted);
-
-        return implode(';', $toFormatted);
-    }
-
-    protected function getToFormatted()
-    {
-        $to = $this->getParam('to');
-        $toFormatted = [];
-
-        foreach ($to as $toEmail) {
-            if (!empty($toEmail['name'])) {
-                $string = $toEmail['name'] . ' <' . $toEmail['email'] . '>';
-            } else {
-                $string = $toEmail['email'];
-            }
-            $toFormatted[] = $string;
-        }
-
-        $toFormatted = array_filter($toFormatted);
-
-        return implode(';', $toFormatted);
+        return $recipients;
     }
 
     protected function getCarbonCopy()
@@ -294,22 +316,6 @@ class Handler extends BaseHandler
         return $cid !== '' && (bool) preg_match('/\ssrc\s*=\s*["\']?cid:(?-i:' . preg_quote($cid, '/') . ')["\'\s>\/]/i', $html);
     }
 
-    /**
-     * Writes the prepared attachment parts into the request body.
-     *
-     * @param array $files From attachmentParts().
-     */
-    protected function setAttachments($files = [])
-    {
-        foreach ($files as $file) {
-            $this->postbody[] = '--' . $this->boundary . "\r\n";
-            $this->postbody[] = 'Content-Disposition: form-data; name="attachments' . ($file['index'] + 1) . '"; filename="' . $file['name'] . '"' . "\r\n";
-            $this->postbody[] = 'Content-Type: ' . $file['type'] . "\r\n";
-            $this->postbody[] = "\r\n";
-            $this->postbody[] = $file['content'] . "\r\n";
-        }
-    }
-
     protected function getCustomEmailHeaders()
     {
         return [];
@@ -334,11 +340,15 @@ class Handler extends BaseHandler
         return $this;
     }
 
+    /*
+     * GET /v4/account needs the key's "View account" access level, the same as
+     * v2's account/profileoverview did. It answers 200, or an error with
+     * {"Error": "..."}.
+     */
     public function checkConnection($connection)
     {
         $this->setSettings($connection);
-        // A GET body is sent as the query string, so the key goes in a header instead.
-        $request = wp_remote_get($this->url . 'account/profileoverview', [
+        $request = wp_remote_get($this->url . 'account', [
             'headers' => [
                 'X-ElasticEmail-ApiKey' => $this->getSetting('api_key')
             ]
@@ -352,12 +362,13 @@ class Handler extends BaseHandler
             ]);
         }
 
-        $response = json_decode(wp_remote_retrieve_body($request), true);
+        $code = (int) wp_remote_retrieve_response_code($request);
 
-        if (!$response || empty($response['success'])) {
+        if ($code < 200 || $code >= 300) {
+            $response = json_decode(wp_remote_retrieve_body($request), true);
             $error = __('API Key is invalid', 'fluent-smtp');
-            if (!empty($response['error'])) {
-                $error = $response['error'];
+            if (is_array($response) && !empty($response['Error']) && is_string($response['Error'])) {
+                $error = $response['Error'];
             }
 
             $this->throwValidationException([

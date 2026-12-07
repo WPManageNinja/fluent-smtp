@@ -11,11 +11,18 @@
                 The dashboard's first-run wizard has no heading of its own, so it keeps
                 the plate here.
             -->
-            <div v-if="pickerOpen" class="fss_config_section">
-                <h2 class="fs_config_title">{{ $t('Email Service') }}</h2>
+            <!--
+                On the first-run screen (`is_new`) the picker is the whole page, under the
+                dashboard's own heading, so it drops its card, title and hint: a box in a
+                box under three headings said the same thing three times.
+            -->
+            <div v-if="pickerOpen" class="fss_config_section" :class="{ fss_picker_flat: is_new }">
+                <h2 v-if="!is_new" class="fs_config_title">{{ $t('Email Service') }}</h2>
+                <!-- `featured` on the first-run screen only: see _ConnectionSelector. -->
                 <connection-provider :providers="providers" :connection="connection"
+                                     :featured="!!is_new"
                                      @picked="picker_open = false"/>
-                <p v-if="!connection.provider" class="fsm_form_hint">
+                <p v-if="!connection.provider && !is_new" class="fsm_form_hint">
                     {{ $t('save_connection_error_1') }}
                 </p>
                 <!--
@@ -23,7 +30,7 @@
                     changed their mind. Only offered once there is something to go back
                     to - with no provider chosen the picker is the whole screen.
                 -->
-                <div v-else class="fsm_picker_actions">
+                <div v-if="connection.provider" class="fsm_picker_actions">
                     <el-button size="small" @click="picker_open = false">
                         {{ $t('Cancel') }}
                     </el-button>
@@ -31,15 +38,49 @@
             </div>
 
             <template v-if="connection.provider && !pickerOpen">
-                <div v-if="!hide_chosen" class="fsm_provider_chosen">
+                <div v-if="!hide_chosen" class="fsm_provider_chosen" :class="{ is_heading: is_new }">
                     <span class="fsm_provider_chosen_mark">
                         <img :src="providers[connection.provider].image"
                              :alt="providers[connection.provider].title"
                              :title="providers[connection.provider].title"/>
                     </span>
-                    <el-button size="small" icon="FsmIconEdit" @click="picker_open = true">
+                    <el-button v-if="!is_new" size="small" icon="FsmIconEdit" @click="picker_open = true">
                         {{ $t('change') }}
                     </el-button>
+                    <template v-if="is_new">
+                        <span class="fsm_provider_chosen_sep"></span>
+                        <h2 class="fsm_provider_chosen_title">{{ $t('Connect %s', providers[connection.provider].title) }}</h2>
+                    </template>
+                    <el-button v-if="is_new" link class="fsm_provider_change_link" @click="picker_open = true">
+                        {{ $t('Choose another service') }}
+                    </el-button>
+                </div>
+
+                <!--
+                    One card for every provider: its own settings (keys, host, sign-in)
+                    first, then the sender, divided by a rule instead of two boxes. The
+                    provider's settings decide whether the connection works, and the From
+                    Email usually has to be on a domain verified there. Done with CSS
+                    in the markup too, so keyboard focus follows the order on screen. A
+                    provider with a help sidebar gets it beside the form.
+                -->
+                <!--
+                    A new connection to a provider with a help sidebar (toSend) is laid out
+                    as one card - the provider's section, then the sender - with the help
+                    beside it. Every other provider, and an existing connection, keeps the
+                    layout it had.
+                -->
+                <div class="fss_wizard_layout" :class="{ has_sidebar: hasSidebar }">
+                <div class="fss_wizard_main">
+                <div class="fss_wizard_sections merged">
+                <div v-if="connection.provider != 'default'" class="fss_config_section fss_provider_section">
+                    <component
+                        :errors="errors"
+                        :is="connection.provider"
+                        :connection="connection"
+                        :provider="providers[connection.provider]"
+                        :is_new="is_new"
+                    />
                 </div>
 
                 <div class="fss_config_section">
@@ -122,25 +163,22 @@
                         </el-col>
                     </el-row>
                 </div>
-                <div v-if="connection.provider != 'default'" class="fss_config_section">
-                    <component
-                        :errors="errors"
-                        :is="connection.provider"
-                        :connection="connection"
-                        :provider="providers[connection.provider]"
-                        :is_new="is_new"
-                    />
-                </div>
                 <!--
                     A provider's caveat - "not recommended for mass marketing" - which
                     was set at 16px, larger than the form's own labels and every heading
                     on the screen bar the page title.
                 -->
-                <p v-if="providers[connection.provider].note" class="fsm_provider_note"
+                </div>
+                <p v-if="showNote" class="fsm_provider_note"
                    v-html="providers[connection.provider].note"></p>
                 <el-button v-loading="saving" @click="saveConnectionSettings()" type="primary">
                     {{ $t('Save Connection Settings') }}
                 </el-button>
+                </div>
+                <aside v-if="hasSidebar" class="fss_wizard_sidebar">
+                    <component :is="sidebarComponent" :connection="connection" :provider="providers[connection.provider]" :is_new="!connection_key"/>
+                </aside>
+                </div>
             </template>
             <p v-if="saving">{{ $t('Checking these settings...') }}</p>
             <!--
@@ -175,6 +213,8 @@ import Error from '@/Pieces/Error';
 import each from 'lodash/each';
 import ConnectionProvider from './Partials/_ConnectionSelector';
 import Tosend from "./Partials/Providers/Tosend.vue";
+import TosendSidebar from "./Partials/Providers/TosendSidebar.vue";
+import ProviderHelp from "./Partials/ProviderHelp.vue";
 import cloudflare from './Partials/Providers/Cloudflare';
 
 export default {
@@ -195,6 +235,8 @@ export default {
         smtp2go,
         Error,
         ConnectionProvider,
+        tosend_sidebar: TosendSidebar,
+        ProviderHelp,
         Tosend,
         cloudflare
     },
@@ -209,6 +251,27 @@ export default {
         }
     },
     computed: {
+        /*
+         * The sidebar beside the form: the provider's own (`<provider>_sidebar`, toSend's
+         * adds what toSend is) or the shared steps from its `help` in config.php.
+         */
+        sidebarComponent() {
+            const provider = this.connection.provider;
+            if (!provider) return '';
+            if (this.$options.components[provider + '_sidebar']) return provider + '_sidebar';
+            const config = this.providers[provider];
+            return config && config.help ? 'ProviderHelp' : '';
+        },
+        // A note that is only a link to a setup guide is left out when the sidebar links one.
+        showNote() {
+            const config = this.providers[this.connection.provider] || {};
+            if (!config.note) return false;
+            const sidebarGuide = this.hasSidebar && config.help && config.help.doc;
+            return !(sidebarGuide && config.note.indexOf('fluentsmtp.com/docs/') !== -1);
+        },
+        hasSidebar() {
+            return !!this.sidebarComponent;
+        },
         /* Open on purpose, or open because there is nothing to show instead. */
         pickerOpen() {
             return this.picker_open || !this.connection.provider;

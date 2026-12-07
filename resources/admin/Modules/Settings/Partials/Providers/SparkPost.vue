@@ -41,10 +41,30 @@
                 <error :error="errors.get('api_key')"/>
             </el-form-item>
         </div>
-        <span class="small-help-text" style="display:block;margin-top:-10px">
-            {{ $t('Get an API key:') }}
-            <a target="_blank" href="https://app.sparkpost.com/account/api-keys">{{ $t('Get API Key.') }}</a>
-        </span>
+        <el-form-item>
+            <label for="sparkpost-region">{{ $t('Account Region') }}</label>
+            <el-select id="sparkpost-region" v-model="connection.region">
+                <el-option value="us" :label="$t('US (app.sparkpost.com)')" />
+                <el-option value="eu" :label="$t('EU (app.eu.sparkpost.com)')" />
+            </el-select>
+            <span class="small-help-text">
+                {{ $t('Pick the region your SparkPost account was created in. US and EU are separate accounts, and an EU API key works only with EU.') }}
+            </span>
+        </el-form-item>
+
+        <el-row class="fsmtp_compact" :gutter="30">
+            <el-col :span="24">
+                <el-form-item :label="$t('Email Type')">
+                    <el-radio-group v-model="connection.mail_type">
+                        <el-radio value="transactional">{{ $t('Transactional') }}</el-radio>
+                        <el-radio value="marketing">{{ $t('Marketing') }}</el-radio>
+                    </el-radio-group>
+                    <span class="small-help-text" style="display:block">
+                        {{ $t('Transactional mail, such as password resets, gets no SparkPost unsubscribe link. Emails with their own List-Unsubscribe header, such as newsletters, are always sent as marketing.') }}
+                    </span>
+                </el-form-item>
+            </el-col>
+        </el-row>
     </div>
 </template>
 
@@ -75,6 +95,12 @@ export default {
         return {
             // ...
         };
+    },
+    created() {
+        // A connection saved before the region setting existed sends through the US host.
+        if (!this.connection.region) {
+            this.connection.region = 'us';
+        }
     }
 };
 </script>

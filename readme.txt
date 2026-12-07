@@ -2,8 +2,8 @@
 Contributors: techjewel, wpmanageninja, heera, adreastrian
 Tags: smtp, wp mail smtp, amazon ses, sendgrid, mailgun
 Requires at least: 6.5
-Tested up to: 7.1
-Stable tag: 2.4.5
+Tested up to: 7.2
+Stable tag: 2.5.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
@@ -251,6 +251,13 @@ If you like this plugin, then consider checking out our other plugins:
 * [Ninja Charts – Best WP Charts Plugin for WordPress](https://wordpress.org/plugins/ninja-charts/)
 * [Paymattic – Simple Payment Donations & Subscriptions Plugin](https://wordpress.org/plugins/wp-payment-form/)
 
+== External services ==
+FluentSMTP connects to outside services only for features you use:
+
+* **Your email service.** Each email is sent to the provider you connect (for example Amazon SES, Gmail, Microsoft 365, SendGrid, Mailgun, Postmark, Brevo, SparkPost, Netcore, Elastic Email, SMTP2GO, Cloudflare or toSend), with its recipients, content and attachments. Gmail and Microsoft 365 connections also renew their sign-in token once a day. The provider's own terms and privacy policy apply.
+* **fluentsmtp.com.** The built-in documentation loads from fluentsmtp.com when you open it (cached for 6 hours). It is also used when you turn these on: the Gmail / Google Workspace sign-in redirects through fluentsmtp.com/gapi/; Telegram failure alerts are relayed through fluentsmtp.com, with the provider name and error message; connecting the Slack bot registers your site there; and the optional newsletter signup sends your name and email. [Terms](https://fluentsmtp.com/terms-and-conditions/), [Privacy Policy](https://fluentsmtp.com/privacy-policy/).
+* **Discord, Slack and Pushover.** Failure alerts go straight to the webhook or account you add.
+
 == Installation ==
 1. Install FluentSMTP either via the WordPress.org plugin repository or by uploading the files to your server.
 2. Activate FluentSMTP.
@@ -346,6 +353,13 @@ We use Patchstack to manage security reports. <a href="https://patchstack.com/da
 6. Email details: preview the message and check how it was delivered
 
 == Changelog ==
+
+= 2.5.0 (Date: Dec 07, 2026) =
+- Redesigned the connection form, with a sidebar of setup steps for every email service
+- Moved Elastic Email to its v4 API, and added the SparkPost EU region and the remaining Amazon SES regions
+- Added custom headers on Brevo and SMTP2GO, inline images on toSend, Brevo and Elastic Email, and the SMTP server's reason for a failed send
+- Improved security: the Elastic Email and toSend API keys are sent in a header, not the URL
+- Fixed errors on Netcore and on non-UTF-8 email with Elastic Email, non-ASCII text lost on resend, and other minor issues
 
 = 2.4.5 (Date: Nov 04, 2026) =
 - Added the SendGrid EU region and an API region choice for SMTP2GO
