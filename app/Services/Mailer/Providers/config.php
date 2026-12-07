@@ -420,6 +420,13 @@ return [
             ],
             'note'     => __('Outlook/Office365 is not recommended for sending mass marketing emails.', 'fluent-smtp')
         ],
+        /*
+         * The token link pre-fills Cloudflare's token form (account-token template URL,
+         * developers.cloudflare.com/fundamentals/api/how-to/account-owned-token-template/).
+         * 5df633d6b41c42bcaf5b4a62b9d14b64 is the public ID of the "Email Sending Write"
+         * permission group, the same for every account; not a secret. An ID Cloudflare
+         * does not know shows a notice in the form, and the user picks it by hand.
+         */
         'cloudflare'  => [
             'key'      => 'cloudflare',
             'title'    => __('Cloudflare Email', 'fluent-smtp'),
@@ -430,7 +437,7 @@ return [
                 'doc'   => 'https://fluentsmtp.com/docs/configure-cloudflare-email-in-fluent-smtp/',
                 'steps' => [
                     __('In Compute → Email Service → Email Sending, onboard your sending domain. It must use Cloudflare DNS.', 'fluent-smtp'),
-                    sprintf(__('Open %s and create a token from scratch, for Entire Account, with Email Sending: Edit.', 'fluent-smtp'), '<a href="https://dash.cloudflare.com/?to=/:account/api-tokens" target="_blank" rel="noopener">' . __('Account API Tokens', 'fluent-smtp') . '</a>'),
+                    sprintf(__('Open %s. It opens the token form with Email Sending Write filled in: pick the account, keep Entire Account, and create it.', 'fluent-smtp'), '<a href="https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%225df633d6b41c42bcaf5b4a62b9d14b64%22%2C%22type%22%3A%22edit%22%7D%5D&name=FluentSMTP" target="_blank" rel="noopener">' . __('Create a Cloudflare API token', 'fluent-smtp') . '</a>'),
                     __('Paste the token and the Account ID of the same account. In the dashboard, press Ctrl/Cmd+K and search Copy account ID.', 'fluent-smtp'),
                 ]
             ],
