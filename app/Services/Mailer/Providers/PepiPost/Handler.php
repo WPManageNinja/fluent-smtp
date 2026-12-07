@@ -67,16 +67,51 @@ class Handler extends BaseHandler
             if ($isOKCode) {
                 $returnResponse = [
                     'id'      => Arr::get($responseBody, 'data.message_id'),
-                    'message' => Arr::get($responseBody, 'message_id')
+                    'message' => Arr::get($responseBody, 'message')
                 ];
             } else {
-                $returnResponse = new \WP_Error($responseCode, Arr::get($responseBody, 'error', __('Unknown Error', 'fluent-smtp')), $responseBody);
+                $returnResponse = new \WP_Error($responseCode, $this->errorMessage($responseBody), $responseBody);
             }
         }
 
         $this->response = $returnResponse;
 
         return $this->handleResponse($this->response);
+    }
+
+    /**
+     * Netcore's error text. The API sends `error` as a string for some failures
+     * (a bad key) and as a list of {message, field} for others (a bad request).
+     * The list used to reach WP_Error as an array, so the log showed "Array"
+     * instead of the reason.
+     *
+     * @param mixed $responseBody
+     * @return string
+     */
+    protected function errorMessage($responseBody)
+    {
+        $error = is_array($responseBody) ? Arr::get($responseBody, 'error') : null;
+
+        if (is_string($error) && $error !== '') {
+            return $error;
+        }
+
+        if (is_array($error)) {
+            $messages = [];
+            foreach ($error as $item) {
+                if (is_array($item) && !empty($item['message']) && is_string($item['message'])) {
+                    $field = isset($item['field']) && is_string($item['field']) && $item['field'] !== '' ? ' (' . $item['field'] . ')' : '';
+                    $messages[] = $item['message'] . $field;
+                } elseif (is_string($item) && $item !== '') {
+                    $messages[] = $item;
+                }
+            }
+            if ($messages) {
+                return implode('; ', $messages);
+            }
+        }
+
+        return __('Unknown Error', 'fluent-smtp');
     }
 
     public function setSettings($settings)
