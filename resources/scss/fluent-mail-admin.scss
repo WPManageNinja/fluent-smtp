@@ -820,6 +820,22 @@ span.fss_header_action_right {
     &.is_active {
       background: var(--fsm-accent-wash);
     }
+
+    /* On a phone the logo, text and button stack, so the text keeps the full width. */
+    @media (max-width: 600px) {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 14px 16px;
+
+      .fss_recommended_logo {
+        width: auto;
+        height: 36px;
+        padding-right: 0;
+        border-right: 0;
+        justify-content: flex-start;
+      }
+    }
   }
 
   .fss_recommended_logo {
