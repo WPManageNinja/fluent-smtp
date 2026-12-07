@@ -93,4 +93,15 @@ return function () {
         });
         FsmtpTest::assertSame('https://api.elasticemail.com/v4/emails/transactional', $seen['url'], 'other headers stay transactional');
     });
+    FsmtpTest::case('Elastic Email: an ISO-8859-1 email reaches v4 as UTF-8', function () use ($send) {
+        $seen = $send(['sender_name' => "Caf\xE9"], function ($m) {
+            $m->CharSet = 'ISO-8859-1';
+            $m->Subject = "R\xE9sum\xE9";
+            $m->Body = "<p>Cr\xE8me br\xFBl\xE9e</p>";
+        });
+        FsmtpTest::assertSame('Résumé', $seen['body']['Content']['Subject'] ?? null, 'subject');
+        FsmtpTest::assertSame('<p>Crème brûlée</p>', $seen['body']['Content']['Body'][0]['Content'] ?? null, 'body');
+        FsmtpTest::assertSame('utf-8', $seen['body']['Content']['Body'][0]['Charset'] ?? null, 'charset');
+        FsmtpTest::assertSame('Café <sender@example.test>', $seen['body']['Content']['From'] ?? null, 'from name');
+    });
 };

@@ -43,13 +43,15 @@ class Handler extends BaseHandler
         $parts = $this->attachmentParts($html);
         $html = $parts['html'];
 
+        // JSON is UTF-8, so every text goes as UTF-8, converted below from the
+        // email's charset; v2's form fields carried the raw bytes and the charset.
         $charset = (string) $this->phpMailer->CharSet;
         $body = [];
         if ($html !== '') {
-            $body[] = ['ContentType' => 'HTML', 'Charset' => $charset, 'Content' => $html];
+            $body[] = ['ContentType' => 'HTML', 'Charset' => 'utf-8', 'Content' => $html];
         }
         if ($text !== '' || !$body) {
-            $body[] = ['ContentType' => 'PlainText', 'Charset' => $charset, 'Content' => $text];
+            $body[] = ['ContentType' => 'PlainText', 'Charset' => 'utf-8', 'Content' => $text];
         }
 
         $content = [
@@ -109,6 +111,8 @@ class Handler extends BaseHandler
             }
             $payload = ['Recipients' => $recipients, 'Content' => $content];
         }
+
+        $payload = self::toUtf8($payload, $charset, ['BinaryContent']);
 
         try {
             $response = wp_remote_post($this->url . $endpoint, array_merge($this->getDefaultParams(), [

@@ -694,6 +694,50 @@ class BaseHandler
     }
 
     /**
+     * Converts every string in a request payload from the email's charset to
+     * UTF-8, for providers that take JSON, which must be UTF-8. A site whose mail
+     * charset is ISO-8859-1, say, would otherwise lose its accented letters.
+     * Keys in $skip (base64 file contents) are ASCII already and left alone.
+     *
+     * @param mixed $value
+     * @param string $charset The email's charset (PHPMailer::CharSet).
+     * @param string[] $skip
+     * @return mixed
+     */
+    protected static function toUtf8($value, $charset, array $skip = [])
+    {
+        if (is_string($value)) {
+            $charset = strtoupper(trim((string) $charset));
+            if ($charset === '' || $charset === 'UTF-8' || $charset === 'UTF8' || $charset === 'US-ASCII') {
+                return $value;
+            }
+            if (function_exists('mb_convert_encoding')) {
+                $converted = @mb_convert_encoding($value, 'UTF-8', $charset);
+                if (is_string($converted)) {
+                    return $converted;
+                }
+            }
+            if (function_exists('iconv')) {
+                $converted = @iconv($charset, 'UTF-8//IGNORE', $value);
+                if (is_string($converted)) {
+                    return $converted;
+                }
+            }
+            return $value;
+        }
+
+        if (is_array($value)) {
+            foreach ($value as $key => $item) {
+                if (!in_array($key, $skip, true)) {
+                    $value[$key] = self::toUtf8($item, $charset, $skip);
+                }
+            }
+        }
+
+        return $value;
+    }
+
+    /**
      * Whether the email carries its own List-Unsubscribe header, which marks it as
      * bulk mail such as a newsletter. Providers that split transactional from
      * marketing mail (SparkPost, Elastic Email) send such an email as marketing,
