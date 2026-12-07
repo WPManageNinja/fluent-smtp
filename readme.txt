@@ -2,7 +2,7 @@
 Contributors: techjewel, wpmanageninja, heera, adreastrian
 Tags: smtp, wp mail smtp, amazon ses, sendgrid, mailgun
 Requires at least: 6.5
-Tested up to: 7.1
+Tested up to: 7.2
 Stable tag: 2.5.0
 Requires PHP: 7.4
 License: GPLv2 or later
