@@ -84,6 +84,13 @@
       border-radius: 0 0 8px 8px;
     }
 
+    & .fss_content.fss_content_bare {
+      padding: 8px 0 0;
+      background: none;
+      border: 0;
+      box-shadow: none;
+    }
+
     & .fss_content {
       padding: 16px 24px;
       margin-bottom: 20px;

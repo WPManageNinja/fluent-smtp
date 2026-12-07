@@ -1,6 +1,11 @@
 <template>
     <div class="dashboard">
-        <div v-if="is_new" class="fss_content">
+        <!--
+            First run sits on the page ground, not in a white box: the cards inside it
+            (the recommended service, the tiles, the form and its sidebar) are white
+            themselves, and a white box around white cards drew borders around nothing.
+        -->
+        <div v-if="is_new" class="fss_content fss_content_bare">
             <div class="fss_connection_intro">
                 <div class="fss_intro">
                     <h1>{{ $t('__wizard_title') }}</h1>
