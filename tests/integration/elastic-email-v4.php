@@ -104,4 +104,22 @@ return function () {
         FsmtpTest::assertSame('utf-8', $seen['body']['Content']['Body'][0]['Charset'] ?? null, 'charset');
         FsmtpTest::assertSame('Café <sender@example.test>', $seen['body']['Content']['From'] ?? null, 'from name');
     });
+    FsmtpTest::case('Elastic Email: a charset mbstring does not know (Windows-1250) still sends, converted by iconv', function () use ($send) {
+        $seen = $send([], function ($m) {
+            $m->CharSet = 'Windows-1250';
+            $m->Subject = "\x8Aped\xE1t"; // Špedát in Windows-1250
+            $m->Body = '<p>body</p>';
+        });
+        FsmtpTest::assert(!($seen['result'] instanceof \Throwable) || $seen['result'] instanceof \PHPMailer\PHPMailer\Exception, 'no fatal: ' . (is_object($seen['result']) ? get_class($seen['result']) : 'ok'));
+        FsmtpTest::assertSame('Špedát', $seen['body']['Content']['Subject'] ?? null, 'subject converted');
+    });
+
+    FsmtpTest::case('Elastic Email: UTF-8 text in an ISO-8859-1 email is not converted twice', function () use ($send) {
+        $seen = $send(['sender_name' => 'Café'], function ($m) {
+            $m->CharSet = 'ISO-8859-1';
+            $m->Subject = "R\xE9sum\xE9";
+        });
+        FsmtpTest::assertSame('Café <sender@example.test>', $seen['body']['Content']['From'] ?? null, 'UTF-8 sender name kept');
+        FsmtpTest::assertSame('Résumé', $seen['body']['Content']['Subject'] ?? null, 'ISO-8859-1 subject converted');
+    });
 };

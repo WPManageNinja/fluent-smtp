@@ -711,18 +711,41 @@ class BaseHandler
             if ($charset === '' || $charset === 'UTF-8' || $charset === 'UTF8' || $charset === 'US-ASCII') {
                 return $value;
             }
+
+            /*
+             * Text that is already valid UTF-8 is left as it is. Not every string comes
+             * from the message: the sender name and file names come from settings and
+             * the file system, in UTF-8, and converting them again garbled them
+             * ("Café" became "CafÃ©"). Text in a legacy charset with any non-ASCII byte
+             * is almost never valid UTF-8, so it is still converted.
+             */
+            if (preg_match('//u', $value)) {
+                return $value;
+            }
+
+            /*
+             * mbstring does not know every charset a site may use (Windows-1250, say),
+             * and on PHP 8 it throws a ValueError for one it does not know, which the
+             * @ does not catch. That case falls through to iconv.
+             */
             if (function_exists('mb_convert_encoding')) {
-                $converted = @mb_convert_encoding($value, 'UTF-8', $charset);
-                if (is_string($converted)) {
-                    return $converted;
+                try {
+                    $converted = @mb_convert_encoding($value, 'UTF-8', $charset);
+                    if (is_string($converted)) {
+                        return $converted;
+                    }
+                } catch (\Throwable $e) {
+                    // Not a charset mbstring knows: try iconv.
                 }
             }
             if (function_exists('iconv')) {
                 $converted = @iconv($charset, 'UTF-8//IGNORE', $value);
-                if (is_string($converted)) {
+                if (is_string($converted) && $converted !== '') {
                     return $converted;
                 }
             }
+
+            // Neither knows the charset: JSON encoding replaces the invalid bytes.
             return $value;
         }
 
