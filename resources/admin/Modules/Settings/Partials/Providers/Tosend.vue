@@ -195,6 +195,11 @@ export default {
     border: 1px solid var(--fsm-border);
     border-radius: 8px;
 
+    /* WordPress admin underlines every link, the button rendered as one too. */
+    .el-button {
+        text-decoration: none;
+    }
+
     p {
         margin: 0 0 10px;
         font-size: 13px;
