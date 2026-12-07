@@ -24,12 +24,6 @@
             <td><?php echo esc_html($fsmtpRow[1]); ?></td>
         </tr>
         <?php endforeach; endif; ?>
-        <?php if(isset($stats['monthly_email_limit'])): ?>
-        <tr>
-            <th><?php esc_html_e('Monthly Email Limit', 'fluent-smtp') ?></th>
-            <td><?php echo (int) $stats['monthly_email_limit']; ?></td>
-        </tr>
-        <?php endif; ?>
         <?php if(isset($stats['emails_sent_last_24hrs'])): ?>
         <tr>
             <th><?php esc_html_e('Sent in last 24 hours', 'fluent-smtp') ?></th>
