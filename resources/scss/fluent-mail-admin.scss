@@ -225,6 +225,40 @@
   margin-bottom: 20px;
 }
 
+/*
+ * toSend's plan notice above the connection details: plum while a trial or free
+ * access ends within 30 days, red when sending is paused.
+ */
+.fss_tosend_billing_notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: 4px;
+  line-height: 1.45;
+
+  p {
+    margin: 0;
+  }
+
+  &.is_info {
+    background: #EDDAE5;
+    color: #4D2243;
+  }
+
+  &.is_danger {
+    background: var(--fsm-danger-bg);
+    color: var(--fsm-danger-fg);
+  }
+
+  .el-button {
+    flex: none;
+    text-decoration: none;
+  }
+}
+
 .fss_connection_info {
   th {
     font-weight: 500;

@@ -370,6 +370,92 @@ class Handler extends BaseHandler
     }
 
 
+    /**
+     * The plan rows and notice for the connection's info panel, from the `billing`
+     * block of toSend's GET /v2/info:
+     * { status: trial|comped|subscribed|unsubscribed|legacy, valid_until: ISO-8601|null,
+     *   trial_emails_left: int|null, can_send: bool }.
+     *
+     * Nothing is shown when the block is missing (older API, or an account that
+     * never had a trial) or for a legacy account. A notice shows only when sending
+     * is paused, or when a trial or free access ends within 30 days. The info panel
+     * calls /v2/info when it is opened, never on a send.
+     *
+     * @param mixed $billing
+     * @param int|null $now Unix time, for tests.
+     * @return array|null ['rows' => [[label, value]], 'notice' => null|[tone, title, text], 'subscribe_url' => string]
+     */
+    public static function billingSummary($billing, $now = null)
+    {
+        if (!is_array($billing) || empty($billing['status']) || !is_string($billing['status'])) {
+            return null;
+        }
+
+        $labels = [
+            'trial'        => __('Free trial', 'fluent-smtp'),
+            'comped'       => __('Free access', 'fluent-smtp'),
+            'subscribed'   => __('Paid plan', 'fluent-smtp'),
+            'unsubscribed' => __('No active plan', 'fluent-smtp'),
+        ];
+
+        $status = $billing['status'];
+        if (!isset($labels[$status])) {
+            return null; // legacy, or a status this version does not know
+        }
+
+        $now = $now === null ? time() : (int) $now;
+        $canSend = !array_key_exists('can_send', $billing) || $billing['can_send'] !== false;
+        $until = !empty($billing['valid_until']) && is_string($billing['valid_until']) ? strtotime($billing['valid_until']) : false;
+        $date = $until ? date_i18n(get_option('date_format') ?: 'F j, Y', $until) : '';
+
+        $rows = [[__('Plan', 'fluent-smtp'), $labels[$status]]];
+
+        if ($until && in_array($status, ['trial', 'comped'], true)) {
+            if ($until <= $now) {
+                $rows[] = [__('Sending stopped on', 'fluent-smtp'), $date];
+            } else {
+                $rows[] = [$status === 'trial' ? __('Sending stops on', 'fluent-smtp') : __('Free access until', 'fluent-smtp'), $date];
+            }
+        }
+
+        $emailsLeft = null;
+        if ($status === 'trial' && isset($billing['trial_emails_left']) && is_numeric($billing['trial_emails_left'])) {
+            $emailsLeft = max(0, (int) $billing['trial_emails_left']);
+            $rows[] = [__('Trial emails left', 'fluent-smtp'), number_format_i18n($emailsLeft)];
+        }
+
+        $notice = null;
+
+        if (!$canSend) {
+            if ($status === 'trial') {
+                $text = __('Your trial has ended. Subscribe to keep sending.', 'fluent-smtp');
+            } elseif ($status === 'comped') {
+                $text = __('Your free access has ended. Subscribe to keep sending.', 'fluent-smtp');
+            } else {
+                $text = __('Subscribe to keep sending.', 'fluent-smtp');
+            }
+            $notice = ['tone' => 'danger', 'title' => __('Sending is paused.', 'fluent-smtp'), 'text' => $text];
+        } elseif ($until && $until > $now && $until - $now <= 30 * DAY_IN_SECONDS && in_array($status, ['trial', 'comped'], true)) {
+            if ($status === 'trial') {
+                /* translators: %s: the date the trial ends */
+                $title = sprintf(__('Your toSend trial ends on %s.', 'fluent-smtp'), $date);
+                /* translators: %s: number of trial emails left */
+                $text = $emailsLeft === null ? '' : sprintf(__('%s trial emails left.', 'fluent-smtp'), number_format_i18n($emailsLeft));
+            } else {
+                /* translators: %s: the date free access ends */
+                $title = sprintf(__('Your free toSend access ends on %s.', 'fluent-smtp'), $date);
+                $text = __('Subscribe to keep sending after that.', 'fluent-smtp');
+            }
+            $notice = ['tone' => 'info', 'title' => $title, 'text' => $text];
+        }
+
+        return [
+            'rows'          => $rows,
+            'notice'        => $notice,
+            'subscribe_url' => 'https://dash.tosend.com/app/billing',
+        ];
+    }
+
     public function getConnectionInfo($connection)
     {
         $connection = $this->filterConnectionVars($connection);
@@ -387,6 +473,7 @@ class Handler extends BaseHandler
                 'connection'    => $connection,
                 'valid_senders' => [$connection['sender_email']],
                 'stats'         => $stats['account'] ?? [],
+                'billing'       => self::billingSummary($stats['billing'] ?? null),
                 'error'         => $error
             ]);
 
@@ -402,6 +489,7 @@ class Handler extends BaseHandler
         $info = (string)fluentMail('view')->make('admin.tosend_mailer_connection_info', [
             'connection' => $connection,
             'stats'      => $stats['account'] ?? [],
+            'billing'    => self::billingSummary($stats['billing'] ?? null),
             'error'      => $error
         ]);
 

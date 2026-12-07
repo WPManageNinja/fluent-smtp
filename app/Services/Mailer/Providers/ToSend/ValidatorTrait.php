@@ -87,8 +87,14 @@ trait ValidatorTrait
 
     public function getAccountInfo($apiKey)
     {
-        $request = wp_remote_get($this->baseUrl . 'info?api_key=' . $apiKey, [
-            'sslverify' => true
+        // The key goes in the Authorization header, never the URL: URLs end up in
+        // server, proxy and HTTP-logging plugin logs. toSend reads the header first.
+        $request = wp_remote_get($this->baseUrl . 'info', [
+            'sslverify' => true,
+            'headers'   => [
+                'Accept'        => 'application/json',
+                'Authorization' => 'Bearer ' . $apiKey,
+            ],
         ]);
 
         if (is_wp_error($request)) {
@@ -108,8 +114,8 @@ trait ValidatorTrait
 
             $verifiedDomains = [];
 
-            foreach (Arr::get($body, 'domains') as $domain) {
-                if ($domain['verification_status'] === 'verified') {
+            foreach ((array) Arr::get($body, 'domains', []) as $domain) {
+                if (is_array($domain) && Arr::get($domain, 'verification_status') === 'verified') {
                     $verifiedDomains[] = $domain['domain_name'];
                 }
             }
