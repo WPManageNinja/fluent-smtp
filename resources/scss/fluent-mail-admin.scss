@@ -203,9 +203,7 @@
 
 .fss_intro {
   text-align: center;
-  margin-bottom: 45px;
-  border-bottom: 1px solid var(--fsm-border);
-  padding-bottom: 20px;
+  margin-bottom: 28px;
 }
 
 .fss_compact_form {
@@ -551,11 +549,19 @@ span.fss_header_action_right {
 }
 
 .fss_connection_wizard {
+  /* A grid that fills the row, so its right edge lines up with what is above it. */
   .fss_connections {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
     gap: 10px;
+    .el-radio-button,
     .el-radio-button__inner {
+      width: 100%;
+    }
+    .el-radio-button__inner {
+      display: flex;
+      align-items: center;
+      justify-content: center;
       padding: 10px;
     }
     img {
@@ -585,6 +591,28 @@ span.fss_header_action_right {
    * gets one card above the grid; elsewhere a small badge on its tile. The badge
    * uses toSend's own soft plum, the only place that colour appears on the screen.
    */
+  .fss_picker_flat {
+    padding: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .fss_wizard_sections {
+    display: flex;
+    flex-direction: column;
+
+    &.provider_first .fss_provider_section {
+      order: -1;
+    }
+  }
+
+  .fsm_provider_change_link {
+    margin-left: auto;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
   .fss_picker_label {
     margin: 0 0 10px;
     font-size: 12px;

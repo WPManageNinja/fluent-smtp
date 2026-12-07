@@ -17,10 +17,10 @@
             </div>
         </div>
 
-        <el-alert type="info" :closable="false" style="margin-bottom: 15px;">
-            <div style="line-height: 1.6;">
-                <strong>{{ $t('How to connect toSend:') }}</strong>
-                <ol style="margin: 6px 0 0 18px; padding: 0;">
+        <!-- The steps, folded: most people open this once, and some never need it. -->
+        <details class="tosend_steps">
+            <summary>{{ $t('How do I get an API key?') }}</summary>
+            <ol style="margin: 6px 0 0 18px; padding: 0;">
                     <li>
                         {{ $t('Sign in to') }}
                         <a target="_blank" rel="noopener" href="https://dash.tosend.com/">{{ $t('your toSend dashboard') }}</a>
@@ -38,14 +38,13 @@
                     {{ $t('Full guide:') }}
                     <a target="_blank" rel="noopener" href="https://tosend.com/docs/guide/wordpress/">tosend.com/docs/guide/wordpress</a>
                 </p>
-            </div>
-        </el-alert>
+        </details>
 
-        <el-radio-group size="small" v-model="connection.key_store">
-            <el-radio-button value="db">{{ $t('Store in Database') }}</el-radio-button>
-            <el-radio-button value="wp_config">{{ $t('Store in wp-config.php') }}</el-radio-button>
-        </el-radio-group>
-
+        <!--
+            The key first; where it is kept is a quiet choice under it. The storage toggle
+            and the encryption opt-out sat above and below the field at full weight, and a
+            new user read them as steps they had to make sense of before pasting a key.
+        -->
         <template v-if="connection.key_store == 'db'">
             <el-form-item>
                 <label for="fluentmailer-key">
@@ -53,22 +52,28 @@
                 </label>
                 <InputPassword
                     id="fluentmailer-key"
-                    placeholder="tosend_xxxxxxx"
+                    placeholder="tsend_xxxxxxx"
                     v-model="connection.api_key"
                     :disable_help="connection.disable_encryption === 'yes'"
                 />
                 <error :error="errors.get('api_key')"/>
             </el-form-item>
-            <el-form-item>
-                <el-checkbox true-value="yes" false-value="no" v-model="connection.disable_encryption">
-                    {{ $t('Disable Encryption for API Key (Not Recommended)') }}
-                </el-checkbox>
-                <p style="color: var(--fsm-danger-fg); margin-top: 0;" v-if="connection.disable_encryption === 'yes'">
-                    {{
-                        $t('Your API key will be stored as readable text in the database. Only turn this on if a security plugin on this site rotates the WordPress SALT keys, which would otherwise invalidate the encrypted value.')
-                    }}
-                </p>
-            </el-form-item>
+            <div class="tosend_key_options">
+                <el-button link @click="connection.key_store = 'wp_config'">
+                    {{ $t('Store the key in wp-config.php instead') }}
+                </el-button>
+                <details :open="connection.disable_encryption === 'yes'">
+                    <summary>{{ $t('Encryption options') }}</summary>
+                    <el-checkbox true-value="yes" false-value="no" v-model="connection.disable_encryption">
+                        {{ $t('Disable Encryption for API Key (Not Recommended)') }}
+                    </el-checkbox>
+                    <p style="color: var(--fsm-danger-fg); margin: 4px 0 0;" v-if="connection.disable_encryption === 'yes'">
+                        {{
+                            $t('Your API key will be stored as readable text in the database. Only turn this on if a security plugin on this site rotates the WordPress SALT keys, which would otherwise invalidate the encrypted value.')
+                        }}
+                    </p>
+                </details>
+            </div>
         </template>
 
         <div class="fss_condesnippet_wrapper" v-else-if="connection.key_store == 'wp_config'">
@@ -79,6 +84,11 @@
                 </div>
                 <error :error="errors.get('api_key')"/>
             </el-form-item>
+            <div class="tosend_key_options">
+                <el-button link @click="connection.key_store = 'db'">
+                    {{ $t('Store the key in the database instead') }}
+                </el-button>
+            </div>
         </div>
 
         <el-form-item>
@@ -213,5 +223,54 @@ export default {
     width: 26px;
     height: 26px;
     margin-top: 2px;
+}
+
+.tosend_key_options {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 20px;
+    margin: -8px 0 18px;
+    font-size: 13px;
+
+    > .el-button {
+        font-size: 13px;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+    }
+
+    summary {
+        cursor: pointer;
+        color: var(--fsm-text-light);
+    }
+
+    details[open] {
+        flex-basis: 100%;
+    }
+}
+
+.tosend_steps {
+    margin: 0 0 16px;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--fsm-text-mid);
+
+    summary {
+        cursor: pointer;
+        width: max-content;
+        color: var(--fsm-accent);
+        font-weight: 500;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+    }
+
+    ol {
+        margin: 8px 0 0 18px;
+        padding: 0;
+    }
+
+    p {
+        margin: 8px 0 0;
+    }
 }
 </style>

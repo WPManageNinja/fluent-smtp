@@ -11,13 +11,18 @@
                 The dashboard's first-run wizard has no heading of its own, so it keeps
                 the plate here.
             -->
-            <div v-if="pickerOpen" class="fss_config_section">
-                <h2 class="fs_config_title">{{ $t('Email Service') }}</h2>
+            <!--
+                On the first-run screen (`is_new`) the picker is the whole page, under the
+                dashboard's own heading, so it drops its card, title and hint: a box in a
+                box under three headings said the same thing three times.
+            -->
+            <div v-if="pickerOpen" class="fss_config_section" :class="{ fss_picker_flat: is_new }">
+                <h2 v-if="!is_new" class="fs_config_title">{{ $t('Email Service') }}</h2>
                 <!-- `featured` on the first-run screen only: see _ConnectionSelector. -->
                 <connection-provider :providers="providers" :connection="connection"
                                      :featured="!!is_new"
                                      @picked="picker_open = false"/>
-                <p v-if="!connection.provider" class="fsm_form_hint">
+                <p v-if="!connection.provider && !is_new" class="fsm_form_hint">
                     {{ $t('save_connection_error_1') }}
                 </p>
                 <!--
@@ -25,7 +30,7 @@
                     changed their mind. Only offered once there is something to go back
                     to - with no provider chosen the picker is the whole screen.
                 -->
-                <div v-else class="fsm_picker_actions">
+                <div v-if="connection.provider" class="fsm_picker_actions">
                     <el-button size="small" @click="picker_open = false">
                         {{ $t('Cancel') }}
                     </el-button>
@@ -39,10 +44,21 @@
                              :alt="providers[connection.provider].title"
                              :title="providers[connection.provider].title"/>
                     </span>
-                    <el-button size="small" icon="FsmIconEdit" @click="picker_open = true">
+                    <el-button v-if="!is_new" size="small" icon="FsmIconEdit" @click="picker_open = true">
                         {{ $t('change') }}
                     </el-button>
+                    <el-button v-else link class="fsm_provider_change_link" @click="picker_open = true">
+                        {{ $t('Choose another service') }}
+                    </el-button>
                 </div>
+
+                <!--
+                    On the first-run screen the provider's own section (account, API key)
+                    comes before the sender: a new user needs the account first, and the
+                    From Email has to be on the domain they verify there. Done with CSS
+                    `order` so the markup, and every other screen, stays as it was.
+                -->
+                <div class="fss_wizard_sections" :class="{ provider_first: is_new }">
 
                 <div class="fss_config_section">
                     <h2 class="fs_config_title">{{ $t('Sender Settings') }}</h2>
@@ -124,7 +140,7 @@
                         </el-col>
                     </el-row>
                 </div>
-                <div v-if="connection.provider != 'default'" class="fss_config_section">
+                <div v-if="connection.provider != 'default'" class="fss_config_section fss_provider_section">
                     <component
                         :errors="errors"
                         :is="connection.provider"
@@ -138,6 +154,7 @@
                     was set at 16px, larger than the form's own labels and every heading
                     on the screen bar the page title.
                 -->
+                </div>
                 <p v-if="providers[connection.provider].note" class="fsm_provider_note"
                    v-html="providers[connection.provider].note"></p>
                 <el-button v-loading="saving" @click="saveConnectionSettings()" type="primary">
