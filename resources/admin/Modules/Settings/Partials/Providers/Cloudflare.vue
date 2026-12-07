@@ -2,34 +2,6 @@
     <div>
         <h2 class="fs_config_title">{{ $t('Cloudflare Email API Settings') }}</h2>
 
-        <el-alert type="info" :closable="false" style="margin-bottom: 15px;">
-            <div style="line-height: 1.6;">
-                <strong>{{ $t('How to create the API token:') }}</strong>
-                <ol style="margin: 6px 0 0 18px; padding: 0;">
-                    <li>
-                        {{ $t('Open') }}
-                        <a target="_blank" rel="noopener" :href="tokenDashUrl">
-                            {{ $t('Cloudflare Account API Tokens') }}
-                        </a>
-                        {{ $t('and click') }} <em>{{ $t('Create Token') }}</em>.
-                        <span v-if="!connection.account_id" style="color:var(--fsm-text-light);">
-                            ({{ $t("you'll be prompted to pick the account") }})
-                        </span>
-                    </li>
-                    <li>{{ $t('Set Permission policies to') }} <strong>{{ $t('Custom') }}</strong>.</li>
-                    <li>
-                        {{ $t('Add a policy with scope') }} <strong>{{ $t('Entire Account') }}</strong>,
-                        {{ $t('then pick') }} <strong>{{ $t('Email & Messaging → Email Sending') }}</strong>
-                        {{ $t('and check both') }} <strong>{{ $t('Read') }}</strong> {{ $t('and') }} <strong>{{ $t('Edit') }}</strong>.
-                    </li>
-                    <li>{{ $t('Save and copy the token, then paste it below along with your Account ID.') }}</li>
-                </ol>
-                <p style="margin: 8px 0 0;">
-                    {{ $t('The sender domain must also be added to this Cloudflare account with Email Sending enabled (SPF/DKIM/DMARC records published).') }}
-                </p>
-            </div>
-        </el-alert>
-
         <el-radio-group size="small" v-model="connection.key_store">
             <el-radio-button value="db">{{ $t('Store in Database') }}</el-radio-button>
             <el-radio-button value="wp_config">{{ $t('Store in wp-config.php') }}</el-radio-button>
@@ -102,12 +74,6 @@ export default {
             if (value === 'wp_config') {
                 this.connection.api_key = '';
             }
-        }
-    },
-    computed: {
-        tokenDashUrl() {
-            const account = this.connection.account_id || ':account';
-            return 'https://dash.cloudflare.com/?to=/' + account + '/api-tokens';
         }
     }
 };

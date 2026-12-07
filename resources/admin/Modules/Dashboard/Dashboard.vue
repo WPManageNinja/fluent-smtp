@@ -1,6 +1,11 @@
 <template>
     <div class="dashboard">
-        <div v-if="is_new" class="fss_content">
+        <!--
+            First run sits on the page ground, not in a white box: the cards inside it
+            (the recommended service, the tiles, the form and its sidebar) are white
+            themselves, and a white box around white cards drew borders around nothing.
+        -->
+        <div v-if="is_new" class="fss_content fss_content_bare">
             <div class="fss_connection_intro">
                 <div class="fss_intro">
                     <h1>{{ $t('__wizard_title') }}</h1>
@@ -14,7 +19,8 @@
                     <el-button @click="skip_recommended = true" type="info">{{ $t('Skip') }}</el-button>
                 </div>
                 <template v-else>
-                    <h2>{{ $t('__wizard_instruction') }}</h2>
+                    <!-- Once a service is picked, the wizard's own "Connect <service>" row says this. -->
+                    <h2 v-if="!new_connection.provider">{{ $t('__wizard_instruction') }}</h2>
                     <connection-wizard
                         :connection="new_connection"
                         :is_new="true"

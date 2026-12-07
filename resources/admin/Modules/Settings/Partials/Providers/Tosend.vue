@@ -1,43 +1,31 @@
 <template>
     <div>
-        <h2 class="fs_config_title">{{ $t('toSend API Settings') }}</h2>
+        <h2 class="fs_config_title">{{ $t('API key') }}</h2>
 
-        <div v-if="is_new" class="tosend_signup_hint" style="padding: 10px 14px; margin-bottom: 15px; background: var(--fsm-accent-wash); border: 1px solid var(--fsm-border); border-radius: 4px; font-size: 13px; line-height: 1.55; color: var(--fsm-text);">
-            {{ $t("Don't have a toSend account yet?") }}
-            <a target="_blank" rel="noopener" href="https://tosend.com/?fluent-smtp=connect" style="font-weight: 600;">
-                {{ $t('Create one free') }}
-            </a>
-            — {{ $t('includes 10,000 emails/month at no cost, then $3 per 10,000 after that. No credit card required to start.') }}
+        <!--
+            Where the key is kept, as two plain choices. The help for getting a key, and
+            what toSend is, sit in TosendSidebar on a new connection, so this stays a form.
+        -->
+        <p class="tosend_field_label" id="tosend-store-label">{{ $t('Where should FluentSMTP keep it?') }}</p>
+        <!-- Native radios, so arrow keys move between the two and the label names the group. -->
+        <div class="tosend_store_options" role="radiogroup" aria-labelledby="tosend-store-label">
+            <label class="tosend_store_option" :class="{ is_active: connection.key_store !== 'wp_config' }">
+                <input type="radio" class="tosend_store_input" name="tosend_key_store" value="db" v-model="connection.key_store"/>
+                <span class="tosend_store_dot" aria-hidden="true"></span>
+                <span>
+                    <strong>{{ $t('In the database') }}</strong>
+                    <span>{{ $t('Paste it below. Encrypted with your WordPress SALT keys.') }}</span>
+                </span>
+            </label>
+            <label class="tosend_store_option" :class="{ is_active: connection.key_store === 'wp_config' }">
+                <input type="radio" class="tosend_store_input" name="tosend_key_store" value="wp_config" v-model="connection.key_store"/>
+                <span class="tosend_store_dot" aria-hidden="true"></span>
+                <span>
+                    <strong>{{ $t('In wp-config.php') }}</strong>
+                    <span>{{ $t('Define a constant. The key never enters the database.') }}</span>
+                </span>
+            </label>
         </div>
-
-        <el-alert type="info" :closable="false" style="margin-bottom: 15px;">
-            <div style="line-height: 1.6;">
-                <strong>{{ $t('How to connect toSend:') }}</strong>
-                <ol style="margin: 6px 0 0 18px; padding: 0;">
-                    <li>
-                        {{ $t('Sign in to') }}
-                        <a target="_blank" rel="noopener" href="https://dash.tosend.com/">{{ $t('your toSend dashboard') }}</a>
-                        {{ $t('and add your sending domain.') }}
-                    </li>
-                    <li>{{ $t('Publish the SPF, DKIM, and DMARC DNS records toSend shows for that domain and wait for verification.') }}</li>
-                    <li>
-                        {{ $t('Open') }}
-                        <a target="_blank" rel="noopener" href="https://dash.tosend.com/app/api-keys">{{ $t('API Keys') }}</a>
-                        {{ $t('and create a new key, then copy its value.') }}
-                    </li>
-                    <li>{{ $t('Paste the key below, enter a From Email on the verified domain, and save.') }}</li>
-                </ol>
-                <p style="margin: 8px 0 0;">
-                    {{ $t('Full guide:') }}
-                    <a target="_blank" rel="noopener" href="https://tosend.com/docs/guide/wordpress/">tosend.com/docs/guide/wordpress</a>
-                </p>
-            </div>
-        </el-alert>
-
-        <el-radio-group size="small" v-model="connection.key_store">
-            <el-radio-button value="db">{{ $t('Store in Database') }}</el-radio-button>
-            <el-radio-button value="wp_config">{{ $t('Store in wp-config.php') }}</el-radio-button>
-        </el-radio-group>
 
         <template v-if="connection.key_store == 'db'">
             <el-form-item>
@@ -46,22 +34,22 @@
                 </label>
                 <InputPassword
                     id="fluentmailer-key"
-                    placeholder="tosend_xxxxxxx"
+                    placeholder="tsend_xxxxxxx"
                     v-model="connection.api_key"
-                    :disable_help="connection.disable_encryption === 'yes'"
+                    :disable_help="true"
                 />
                 <error :error="errors.get('api_key')"/>
             </el-form-item>
-            <el-form-item>
+            <div class="tosend_encryption">
                 <el-checkbox true-value="yes" false-value="no" v-model="connection.disable_encryption">
-                    {{ $t('Disable Encryption for API Key (Not Recommended)') }}
+                    {{ $t('Store without encryption (only if a security plugin rotates your SALT keys)') }}
                 </el-checkbox>
-                <p style="color: var(--fsm-danger-fg); margin-top: 0;" v-if="connection.disable_encryption === 'yes'">
+                <p v-if="connection.disable_encryption === 'yes'">
                     {{
                         $t('Your API key will be stored as readable text in the database. Only turn this on if a security plugin on this site rotates the WordPress SALT keys, which would otherwise invalidate the encrypted value.')
                     }}
                 </p>
-            </el-form-item>
+            </div>
         </template>
 
         <div class="fss_condesnippet_wrapper" v-else-if="connection.key_store == 'wp_config'">
@@ -74,7 +62,12 @@
             </el-form-item>
         </div>
 
-        <el-form-item>
+        <!-- Most sites send from one address; the list opens on request, or when it has entries. -->
+        <p v-if="!showAdditional" class="tosend_more">
+            <el-button link @click="additionalOpen = true">+ {{ $t('Add more sender emails') }}</el-button>
+            <span>{{ $t('optional') }}</span>
+        </p>
+        <el-form-item v-if="showAdditional">
             <label>{{ $t('Additional Sender Emails') }}</label>
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:flex-start; margin-bottom:6px;">
                 <el-tag
@@ -120,15 +113,23 @@ export default {
     data() {
         return {
             newAdditional: '',
-            addError: ''
+            addError: '',
+            additionalOpen: false
         };
     },
     created() {
+        // A connection saved without a store (or with an empty one) keeps its key in the database.
+        if (this.connection.key_store !== 'wp_config') {
+            this.connection.key_store = 'db';
+        }
         if (!Array.isArray(this.connection.additional_senders)) {
             this.connection.additional_senders = [];
         }
     },
     computed: {
+        showAdditional() {
+            return this.additionalOpen || this.additional_senders.length > 0;
+        },
         additional_senders() {
             return Array.isArray(this.connection.additional_senders) ? this.connection.additional_senders : [];
         }
@@ -170,3 +171,113 @@ export default {
     }
 };
 </script>
+
+<style lang="scss">
+.tosend_field_label {
+    margin: -6px 0 10px;
+    font-size: 13px;
+    color: var(--fsm-text-mid);
+}
+
+.tosend_store_options {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    margin-bottom: 18px;
+
+    @media (max-width: 782px) {
+        grid-template-columns: 1fr;
+    }
+}
+
+.tosend_store_option {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+    text-align: left;
+    font: inherit;
+    background: var(--fsm-surface);
+    border: 1px solid var(--fsm-border-strong);
+    border-radius: 8px;
+    cursor: pointer;
+
+    strong {
+        display: block;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--fsm-heading);
+    }
+
+    strong + span {
+        display: block;
+        margin-top: 2px;
+        font-size: 12px;
+        line-height: 1.5;
+        color: var(--fsm-text-mid);
+    }
+
+    &.is_active {
+        border-color: var(--fsm-accent);
+        box-shadow: 0 0 0 1px var(--fsm-accent);
+    }
+}
+
+.tosend_store_input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.tosend_store_option:focus-within {
+    outline: 2px solid var(--fsm-accent);
+    outline-offset: 2px;
+}
+
+.tosend_store_dot {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-top: 1px;
+    border-radius: 50%;
+    border: 1px solid var(--fsm-border-strong);
+
+    .is_active & {
+        border: 5px solid var(--fsm-accent);
+    }
+}
+
+.tosend_encryption {
+    margin: -8px 0 18px;
+
+    .el-checkbox__label {
+        font-size: 12px;
+        color: var(--fsm-text-mid);
+    }
+
+    p {
+        margin: 4px 0 0;
+        font-size: 12px;
+        color: var(--fsm-danger-fg);
+    }
+}
+
+.tosend_more {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 0;
+
+    .el-button {
+        font-size: 13px;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+    }
+
+    span {
+        font-size: 12px;
+        color: var(--fsm-text-light);
+    }
+}
+</style>

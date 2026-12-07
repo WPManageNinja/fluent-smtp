@@ -84,6 +84,13 @@
       border-radius: 0 0 8px 8px;
     }
 
+    & .fss_content.fss_content_bare {
+      padding: 8px 0 0;
+      background: none;
+      border: 0;
+      box-shadow: none;
+    }
+
     & .fss_content {
       padding: 16px 24px;
       margin-bottom: 20px;
@@ -203,9 +210,7 @@
 
 .fss_intro {
   text-align: center;
-  margin-bottom: 45px;
-  border-bottom: 1px solid var(--fsm-border);
-  padding-bottom: 20px;
+  margin-bottom: 28px;
 }
 
 .fss_compact_form {
@@ -218,6 +223,40 @@
 
 .fss_content_box {
   margin-bottom: 20px;
+}
+
+/*
+ * toSend's plan notice above the connection details: plum while a trial or free
+ * access ends within 30 days, red when sending is paused.
+ */
+.fss_tosend_billing_notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: 4px;
+  line-height: 1.45;
+
+  p {
+    margin: 0;
+  }
+
+  &.is_info {
+    background: #EDDAE5;
+    color: #4D2243;
+  }
+
+  &.is_danger {
+    background: var(--fsm-danger-bg);
+    color: var(--fsm-danger-fg);
+  }
+
+  .el-button {
+    flex: none;
+    text-decoration: none;
+  }
 }
 
 .fss_connection_info {
@@ -551,11 +590,19 @@ span.fss_header_action_right {
 }
 
 .fss_connection_wizard {
+  /* A grid that fills the row, so its right edge lines up with what is above it. */
   .fss_connections {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
     gap: 10px;
+    .el-radio-button,
     .el-radio-button__inner {
+      width: 100%;
+    }
+    .el-radio-button__inner {
+      display: flex;
+      align-items: center;
+      justify-content: center;
       padding: 10px;
     }
     img {
@@ -578,6 +625,291 @@ span.fss_header_action_right {
     background: var(--fsm-accent-wash);
     border-color: var(--fsm-accent);
     box-shadow: -1px 0 0 0 var(--fsm-accent);
+  }
+
+  /*
+   * The recommended provider (see _ConnectionSelector). On the first-run screen it
+   * gets one card above the grid; elsewhere a small badge on its tile. The badge
+   * uses toSend's own soft plum, the only place that colour appears on the screen.
+   */
+  .fss_picker_flat {
+    padding: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
+  }
+
+  /*
+   * A new connection with a help sidebar: one card for the form, the help beside it.
+   * Inside the card the provider's section comes first and the sections lose their
+   * own boxes, divided by a rule instead.
+   */
+  /*
+   * The connection form, for every provider: one card, the provider's settings first and
+   * the sender below, divided by a rule. A provider with a help sidebar (toSend) gets it
+   * beside a new connection.
+   */
+  .fss_wizard_layout {
+    &.has_sidebar {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 320px;
+      gap: 22px;
+      align-items: start;
+
+      @media (max-width: 1100px) {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+
+    .fss_wizard_main {
+      padding: 26px 32px 28px;
+      background: var(--fsm-surface);
+      border: 1px solid var(--fsm-border);
+      border-radius: 8px;
+      box-shadow: var(--fsm-shadow-card);
+
+      @media (max-width: 782px) {
+        padding: 18px 16px 20px;
+      }
+    }
+
+    .fss_wizard_sections.merged > .fss_config_section {
+      margin: 0;
+      padding: 24px 0;
+      border: 0;
+      border-top: 1px solid var(--fsm-border);
+      border-radius: 0;
+      box-shadow: none;
+      background: none;
+
+      .fs_config_title {
+        font-size: 16px;
+        font-weight: 600;
+        color: var(--fsm-heading);
+      }
+    }
+
+    /* The first section, the provider's or the sender alone (PHP mail), has no rule above it. */
+    .fss_wizard_sections.merged > .fss_config_section:first-child {
+      border-top: 0;
+      padding-top: 0;
+    }
+  }
+
+  .fss_sidebar_card {
+    padding: 20px 22px;
+    background: var(--fsm-surface);
+    border: 1px solid var(--fsm-border);
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--fsm-text-mid);
+
+    h3 {
+      margin: 0 0 8px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--fsm-heading);
+    }
+
+    p {
+      margin: 0;
+    }
+
+    ol {
+      margin: 0 0 12px 18px;
+      padding: 0;
+
+      li {
+        margin: 0 0 6px;
+      }
+    }
+
+    a {
+      color: var(--fsm-accent);
+    }
+
+    .el-button {
+      text-decoration: none;
+    }
+  }
+
+  .fss_sidebar_link {
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .fss_wizard_sections {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* First run: the chosen service as the form's heading - mark, name, and the way back. */
+  .fsm_provider_chosen.is_heading {
+    margin-bottom: 18px;
+
+    .fsm_provider_chosen_mark {
+      width: auto;
+      height: 30px;
+      padding: 0;
+      border: 0;
+      background: none;
+
+      img {
+        height: 28px;
+        width: auto;
+        max-width: 160px;
+        max-height: none;
+      }
+    }
+  }
+
+  .fsm_provider_chosen_sep {
+    width: 1px;
+    height: 22px;
+    background: var(--fsm-border-strong);
+  }
+
+  .fsm_provider_chosen_title {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--fsm-heading);
+  }
+
+  .fsm_provider_change_link {
+    margin-left: auto;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .fss_picker_label {
+    margin: 0 0 10px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--fsm-text-light);
+  }
+
+  .fss_recommended_card {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    width: 100%;
+    margin: 0 0 26px;
+    padding: 14px 20px 14px 14px;
+    text-align: left;
+    font: inherit;
+    color: inherit;
+    background: var(--fsm-surface);
+    border: 1px solid var(--fsm-border-strong);
+    border-radius: 8px;
+    cursor: pointer;
+
+    &:hover, &:focus-visible, &.is_active {
+      border-color: var(--fsm-accent);
+    }
+
+    &.is_active {
+      background: var(--fsm-accent-wash);
+    }
+
+    /* On a phone the logo, text and button stack, so the text keeps the full width. */
+    @media (max-width: 600px) {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 14px 16px;
+
+      .fss_recommended_logo {
+        width: auto;
+        height: 36px;
+        padding-right: 0;
+        border-right: 0;
+        justify-content: flex-start;
+      }
+    }
+  }
+
+  .fss_recommended_logo {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 150px;
+    height: 70px;
+    padding-right: 16px;
+    border-right: 1px solid var(--fsm-border);
+
+    img {
+      max-width: 100%;
+      max-height: 40px;
+    }
+  }
+
+  .fss_recommended_body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .fss_recommended_title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--fsm-heading);
+  }
+
+  .fss_recommended_text {
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--fsm-text-mid);
+  }
+
+  .fss_recommended_points {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+
+    span {
+      padding: 3px 8px;
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1.4;
+      border-radius: 999px;
+      background: var(--fsm-accent-wash);
+      color: var(--fsm-text-mid);
+    }
+  }
+
+  .fss_recommended_cta {
+    flex: none;
+    pointer-events: none;
+  }
+
+  .fss_connections .el-radio-button {
+    position: relative;
+  }
+
+  .fss_recommended_badge {
+    position: absolute;
+    top: -9px;
+    left: 50%;
+    z-index: 2;
+    transform: translateX(-50%);
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    border-radius: 999px;
+    border: 1px solid var(--fsm-surface);
+    background: #EDDAE5;
+    color: #4D2243;
   }
 }
 
@@ -694,4 +1026,13 @@ span.fss_header_action_right {
 
 .fss_about {
   margin-bottom: 20px;
+}
+
+/*
+ * The Add/Edit Connection page caps its column at 880px for a form alone. With the
+ * help sidebar beside the form, that left two-column rows about 230px each, so the
+ * column widens to fit both.
+ */
+.fsm_form_column:has(.fss_wizard_layout.has_sidebar) {
+  max-width: 1240px;
 }

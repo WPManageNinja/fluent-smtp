@@ -52,11 +52,6 @@
             </span>
         </el-form-item>
 
-        <span class="small-help-text" style="display:block;margin-top:-10px">
-            {{ $t('Get an API key:') }}
-            <a target="_blank" :href="connection.region === 'eu' ? 'https://app.eu.sparkpost.com/account/api-keys' : 'https://app.sparkpost.com/account/api-keys'">{{ $t('Get API Key.') }}</a>
-        </span>
-
         <el-row class="fsmtp_compact" :gutter="30">
             <el-col :span="24">
                 <el-form-item :label="$t('Email Type')">

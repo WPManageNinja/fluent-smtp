@@ -477,7 +477,8 @@ return function () {
         $baseMisc
     ) {
         FsmtpTest::interceptHttp(function ($url) {
-            if (strpos($url, 'https://api.tosend.com/v2/info?') === 0) {
+            // The key travels in the Authorization header, so the URL has no query string.
+            if ($url === 'https://api.tosend.com/v2/info') {
                 return [
                     'headers'  => [],
                     'body'     => wp_json_encode([
