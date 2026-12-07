@@ -39,12 +39,15 @@
 
         <el-radio-group class="fss_connections" v-model="connection.provider" @change="$emit('picked')">
             <!--
-                `picked` also fires on click, not only on `change`. A native radio emits no
-                change event when the option already checked is clicked again, and without
-                this the caller that hid its form behind the picker would never get it back.
+                A click sets the provider itself, then emits `picked`. A native radio emits
+                no change event when the option already checked is clicked again, so the
+                click has to close the picker. But closing it unmounts the radio before its
+                own change event updates the model, so the click sets the model first;
+                otherwise a switch from one service to another closed the picker on the old
+                service's form.
             -->
             <el-radio-button :class="'con_'+providerName" v-for="(provider, providerName) in gridProviders"
-                             :key="providerName" :value="providerName" @click="$emit('picked')">
+                             :key="providerName" :value="providerName" @click="pick(providerName)">
                 <span v-if="provider.recommended && !featured" class="fss_recommended_badge">{{ $t('Recommended') }}</span>
                 <img :title="provider.title" :alt="provider.title" :src="provider.image"/>
             </el-radio-button>
