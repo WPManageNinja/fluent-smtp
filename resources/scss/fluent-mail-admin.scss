@@ -963,6 +963,10 @@ span.fss_header_action_right {
  */
 .fluent-mail-app .el-form-item__content > .small-help-text {
   flex-basis: 100%;
+  /* The content box's 32px line height is for controls; a wrapped help line set at it reads as separate lines. */
+  line-height: 1.5;
+  margin-top: 4px;
+  max-width: 80ch;
 }
 .fss_box_action .fss_header {
   cursor: pointer;

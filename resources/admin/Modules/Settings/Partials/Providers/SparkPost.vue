@@ -53,7 +53,7 @@
         </el-form-item>
 
         <el-row class="fsmtp_compact" :gutter="30">
-            <el-col :span="12">
+            <el-col :span="24">
                 <el-form-item :label="$t('Email Type')">
                     <el-radio-group v-model="connection.mail_type">
                         <el-radio value="transactional">{{ $t('Transactional') }}</el-radio>
