@@ -694,6 +694,25 @@ class BaseHandler
     }
 
     /**
+     * Whether the email carries its own List-Unsubscribe header, which marks it as
+     * bulk mail such as a newsletter. Providers that split transactional from
+     * marketing mail (SparkPost, Elastic Email) send such an email as marketing,
+     * whatever the connection's Email Type says.
+     *
+     * @return bool
+     */
+    protected function hasListUnsubscribe()
+    {
+        foreach ($this->getCustomHeaderList() as $header) {
+            if (isset($header['key']) && strtolower(trim((string) $header['key'])) === 'list-unsubscribe') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * The log row's `extra` column.
      *
      * The custom headers are added after the sanitiser on purpose: it erases

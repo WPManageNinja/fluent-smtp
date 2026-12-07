@@ -91,8 +91,11 @@ class Handler extends BaseHandler
          * mail goes to /emails/transactional, which keeps To, CC and BCC as they
          * are. Marketing mail goes to /emails, which has no CC or BCC and sends
          * each recipient a copy of their own, so every address is a recipient.
+         * An email with its own List-Unsubscribe header (a newsletter) is
+         * marketing whatever the setting says, as on SparkPost; Elastic Email
+         * documents that List-Unsubscribe cannot be passed in transactional mail.
          */
-        if ($this->getSetting('mail_type') == 'marketing') {
+        if ($this->getSetting('mail_type') == 'marketing' || $this->hasListUnsubscribe()) {
             $endpoint = 'emails';
             $payload = ['Recipients' => $this->marketingRecipients(), 'Content' => $content];
         } else {

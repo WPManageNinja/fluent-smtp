@@ -81,4 +81,16 @@ return function () {
         $seen = $send([], function () {}, ['headers' => [], 'body' => '', 'response' => ['code' => 503, 'message' => 'Unavailable'], 'cookies' => [], 'filename' => null]);
         FsmtpTest::assert(strpos((string) $message($seen['result']), '503') !== false, 'no body: ' . $message($seen['result']));
     });
+    FsmtpTest::case('Elastic Email: an email with List-Unsubscribe goes as marketing even on a transactional connection', function () use ($send) {
+        $seen = $send(['mail_type' => 'transactional'], function ($m) {
+            $m->addCustomHeader('List-Unsubscribe', '<https://example.test/u>');
+        });
+        FsmtpTest::assertSame('https://api.elasticemail.com/v4/emails', $seen['url'], 'marketing endpoint');
+        FsmtpTest::assertSame([['Email' => 'to@example.test']], $seen['body']['Recipients'], 'marketing recipients');
+
+        $seen = $send(['mail_type' => 'transactional'], function ($m) {
+            $m->addCustomHeader('X-Other', 'value');
+        });
+        FsmtpTest::assertSame('https://api.elasticemail.com/v4/emails/transactional', $seen['url'], 'other headers stay transactional');
+    });
 };

@@ -252,7 +252,7 @@ class TransStrings
             'Manage Additional Senders' => __('Manage Additional Senders', 'fluent-smtp'),
             'Manage additional sender addresses' => __('Manage additional sender addresses', 'fluent-smtp'),
             'Marketing' => __('Marketing', 'fluent-smtp'),
-            'Marketing emails get an unsubscribe link from Elastic Email, and every recipient, CC and BCC included, gets a copy of their own.' => __('Marketing emails get an unsubscribe link from Elastic Email, and every recipient, CC and BCC included, gets a copy of their own.', 'fluent-smtp'),
+            'Marketing emails get an unsubscribe link from Elastic Email, and every recipient, CC and BCC included, gets a copy of their own. Emails with their own List-Unsubscribe header, such as newsletters, are always sent as marketing.' => __('Marketing emails get an unsubscribe link from Elastic Email, and every recipient, CC and BCC included, gets a copy of their own. Emails with their own List-Unsubscribe header, such as newsletters, are always sent as marketing.', 'fluent-smtp'),
             'Maximum sending speed on this connection' => __('Maximum sending speed on this connection', 'fluent-smtp'),
             'Meet ' => __('Meet ', 'fluent-smtp'),
             'Menu' => __('Menu', 'fluent-smtp'),

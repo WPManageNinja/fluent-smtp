@@ -58,7 +58,7 @@
                         <el-radio value="marketing">{{ $t('Marketing') }}</el-radio>
                     </el-radio-group>
                     <span class="small-help-text" style="display:block">
-                        {{ $t('Marketing emails get an unsubscribe link from Elastic Email, and every recipient, CC and BCC included, gets a copy of their own.') }}
+                        {{ $t('Marketing emails get an unsubscribe link from Elastic Email, and every recipient, CC and BCC included, gets a copy of their own. Emails with their own List-Unsubscribe header, such as newsletters, are always sent as marketing.') }}
                     </span>
                 </el-form-item>
             </el-col>
