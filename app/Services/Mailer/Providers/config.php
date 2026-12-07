@@ -168,6 +168,7 @@ return [
                 'force_from_name' => 'no',
                 'api_key'         => '',
                 'mail_type'       => 'transactional',
+                'region'          => 'us',
                 'key_store'       => 'db'
             ],
             'note'     => '<a href="https://fluentsmtp.com/docs/configure-sparkpost-in-fluent-smtp-to-send-emails/" target="_blank" rel="noopener">' . __('Read the documentation', 'fluent-smtp') . '</a>' . __(' for how to configure SparkPost with FluentSMTP.', 'fluent-smtp')

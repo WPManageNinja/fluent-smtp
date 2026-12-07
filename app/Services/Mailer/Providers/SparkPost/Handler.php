@@ -17,6 +17,16 @@ class Handler extends BaseHandler
 
     protected $url = 'https://api.sparkpost.com/api/v1/transmissions';
 
+    /*
+     * SparkPost US and EU are separate accounts, and an EU key works only on the EU
+     * host (developers.sparkpost.com/api). Anything but 'eu' - including every
+     * connection saved before this setting existed - keeps the US host.
+     */
+    protected $regionHosts = [
+        'us' => 'api.sparkpost.com',
+        'eu' => 'api.eu.sparkpost.com',
+    ];
+
     public function send()
     {   
         if ($this->preSend()) {
@@ -83,7 +93,7 @@ class Handler extends BaseHandler
 
         $params = array_merge($params, $this->getDefaultParams());
 
-        $response = wp_safe_remote_post($this->url, $params);
+        $response = wp_safe_remote_post($this->getUrl(), $params);
 
         if (is_wp_error($response)) {
             $returnResponse = new \WP_Error($response->get_error_code(), $response->get_error_message(), $response->get_error_messages());
@@ -107,6 +117,15 @@ class Handler extends BaseHandler
         $this->response = $returnResponse;
 
         return $this->handleResponse($this->response);
+    }
+
+    protected function getUrl()
+    {
+        $region = $this->getSetting('region');
+
+        return is_string($region) && isset($this->regionHosts[$region])
+            ? 'https://' . $this->regionHosts[$region] . '/api/v1/transmissions'
+            : $this->url;
     }
 
     public function setSettings($settings)
