@@ -1049,6 +1049,44 @@ return function () {
         FsmtpTest::assertSame([(int) $row['id']], array_map('intval', $seen), 'the failure hook received the retry row id');
     });
 
+    FsmtpTest::case('a failed fallback update on a retained row retries from the stored response, not the live diagnostic', function () {
+        global $wpdb;
+        $table = $wpdb->prefix . 'fsmpt_email_logs';
+        $beforeCounts = FsmtpTest::protectedTableCounts();
+        $wpdb->query('START TRANSACTION');
+        $restore = null;
+        try {
+            $logId = FsmtpFactory::insertLog($table, [
+                'subject'     => 'retained fallback update ' . FsmtpTest::uniq(),
+                'body'        => 'retained body',
+                'status'      => 'failed',
+                'headers'     => maybe_serialize([]),
+                'attachments' => maybe_serialize([]),
+                'response'    => maybe_serialize(['code' => 500, 'message' => 'stored primary text']),
+                'extra'       => maybe_serialize(['provider' => 'Suite Primary']),
+            ]);
+            $handler = new FsmtpSuiteLogWriteHandler('retained fallback update subject');
+            $handler->setRowId($logId);
+            $handler->setFallbackLogContext(['store_body' => true, 'response' => ['code' => 500, 'message' => 'live primary text']]);
+            $restore = FsmtpTest::failStatementsOn($table, 'UPDATE', 1);
+            $result = $handler->processResponse(['code' => 202, 'message' => 'fallback delivered'], true);
+            $restore();
+            $restore = null;
+            $stored = $wpdb->get_row($wpdb->prepare("SELECT status, response FROM `{$table}` WHERE id = %d", $logId), ARRAY_A);
+            $response = maybe_unserialize($stored['response']);
+            FsmtpTest::assertSame(true, $result, 'fallback result');
+            FsmtpTest::assertSame('sent', $stored['status'], 'the status-only retry marked the row sent');
+            FsmtpTest::assertSame('stored primary text', is_array($response) && isset($response['message']) ? $response['message'] : null, 'the status-only retry keeps the stored primary response');
+            FsmtpTest::assert(is_array($response) && !empty($response['fallback']) && !isset($response['fallback_response']), 'the retry notes the fallback without its raw response');
+        } finally {
+            if ($restore) {
+                $restore();
+            }
+            $wpdb->query('ROLLBACK');
+        }
+        FsmtpTest::assertSame($beforeCounts, FsmtpTest::protectedTableCounts(), 'retained fallback update cleanup');
+    });
+
     FsmtpTest::case('a failed fallback update on an omitted row stores only omitted fields', function () {
         global $wpdb;
         $table = $wpdb->prefix . 'fsmpt_email_logs';

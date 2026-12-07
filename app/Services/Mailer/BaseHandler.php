@@ -912,7 +912,8 @@ class BaseHandler
                 if ($updated === false) {
                     global $wpdb;
                     fluentMailDebugLog('Failed to update email log after the fallback attempt - ' . $wpdb->last_error);
-                    $fallbackNote = $diagnostic;
+                    $fallbackNote = (array) ($row['response'] ?? []);
+                    $fallbackNote['fallback'] = $diagnostic['fallback'];
                     unset($fallbackNote['fallback_response']);
                     $updated = $logger->updateLog([
                         'status'   => $data['status'],
