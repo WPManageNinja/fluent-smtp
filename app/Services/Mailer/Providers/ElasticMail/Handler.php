@@ -117,11 +117,11 @@ class Handler extends BaseHandler
          * recipients, Reply-To, headers) is in the message's charset. The sender name
          * is in the site's charset when it comes from the connection settings (as
          * setFrom() takes it: Force Sender Name, or a name left as "WordPress"),
-         * and in the message's otherwise. File names come from the file system and
-         * are left as they are.
+         * and in the message's otherwise. Attachment names are in the message's
+         * charset too: PHPMailer writes them with encodeHeader(), which uses CharSet.
          */
         $fromCharset = $this->senderNameFromSettings() ? (string) get_option('blog_charset') : $charset;
-        $payload = self::toUtf8($payload, $charset, ['BinaryContent', 'From', 'Name']);
+        $payload = self::toUtf8($payload, $charset, ['BinaryContent', 'From']);
         $payload['Content']['From'] = self::toUtf8($payload['Content']['From'], $fromCharset);
 
         try {

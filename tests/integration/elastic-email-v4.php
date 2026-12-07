@@ -143,13 +143,13 @@ return function () {
         });
         FsmtpTest::assertSame('Ã©té', $seen['body']['Content']['Subject'] ?? null, 'subject');
     });
-    FsmtpTest::case('Elastic Email: a sender name from the email is read in the email charset, and file names are kept', function () use ($send) {
+    FsmtpTest::case('Elastic Email: a sender name from the email, and attachment names, are read in the email charset', function () use ($send) {
         $seen = $send(['sender_name' => 'Settings Name', 'force_from_name' => 'no'], function ($m) {
             $m->CharSet = 'ISO-8859-1';
             $m->FromName = "Caf\xE9 Bar";
-            $m->addStringAttachment('x', 'café.txt');
+            $m->addStringAttachment('x', "caf\xE9.txt");
         });
         FsmtpTest::assertSame('Café Bar <sender@example.test>', $seen['body']['Content']['From'] ?? null, 'email sender name converted');
-        FsmtpTest::assertSame('café.txt', $seen['body']['Content']['Attachments'][0]['Name'] ?? null, 'file name kept');
+        FsmtpTest::assertSame('café.txt', $seen['body']['Content']['Attachments'][0]['Name'] ?? null, 'attachment name converted');
     });
 };
