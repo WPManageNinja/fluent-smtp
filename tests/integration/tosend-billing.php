@@ -46,7 +46,8 @@ return function () {
         $s = ToSendHandler::billingSummary(['status' => 'trial', 'valid_until' => $iso($now - 2 * $day), 'trial_emails_left' => 0, 'can_send' => false], $now);
         FsmtpTest::assertSame('danger', $s['notice']['tone'] ?? null, 'tone');
         FsmtpTest::assertSame('Sending is paused.', $s['notice']['title'], 'title');
-        FsmtpTest::assert(in_array('Sending stopped on', $labels($s), true), 'past date reads as stopped');
+        FsmtpTest::assert(in_array('Trial ended on', $labels($s), true), 'past date reads as ended');
+        FsmtpTest::assert(strpos($s['notice']['text'], 'trial has ended') !== false, 'ended text');
         $s = ToSendHandler::billingSummary(['status' => 'unsubscribed', 'valid_until' => null, 'can_send' => false], $now);
         FsmtpTest::assertSame('No active plan', $s['rows'][0][1], 'unsubscribed label');
         FsmtpTest::assertSame('danger', $s['notice']['tone'] ?? null, 'unsubscribed paused');
@@ -110,5 +111,12 @@ return function () {
         FsmtpTest::assert(strpos($steps, '<img') === false, 'no raw tag from a translation');
         FsmtpTest::assert(strpos($steps, '&lt;img') !== false, 'the translation is escaped');
         FsmtpTest::assert(strpos($providers['providers']['tosend']['help']['steps'][1], '<a href="https://dash.tosend.com/app/api-keys"') !== false, 'the plugin\'s own link is kept');
+    });
+    FsmtpTest::case('toSend billing: a trial out of emails before its end date is paused with no "stops on" date', function () use ($now, $day, $iso, $labels) {
+        $s = ToSendHandler::billingSummary(['status' => 'trial', 'valid_until' => $iso($now + 20 * $day), 'trial_emails_left' => 0, 'can_send' => false], $now);
+        FsmtpTest::assertSame('danger', $s['notice']['tone'] ?? null, 'paused');
+        FsmtpTest::assert(strpos($s['notice']['text'], 'emails are used up') !== false, 'text: ' . $s['notice']['text']);
+        FsmtpTest::assert(!in_array('Sending stops on', $labels($s), true), 'no future "stops on"');
+        FsmtpTest::assert(in_array('Trial ends on', $labels($s), true), 'the date is the trial end');
     });
 };

@@ -411,9 +411,16 @@ class Handler extends BaseHandler
 
         $rows = [[__('Plan', 'fluent-smtp'), $labels[$status]]];
 
+        /*
+         * The date's label follows whether toSend still sends. A trial whose emails
+         * ran out before its end date is paused with a future date: that date is
+         * when the trial ends, not when sending stops.
+         */
         if ($until && in_array($status, ['trial', 'comped'], true)) {
             if ($until <= $now) {
-                $rows[] = [__('Sending stopped on', 'fluent-smtp'), $date];
+                $rows[] = [$status === 'trial' ? __('Trial ended on', 'fluent-smtp') : __('Free access ended on', 'fluent-smtp'), $date];
+            } elseif (!$canSend) {
+                $rows[] = [$status === 'trial' ? __('Trial ends on', 'fluent-smtp') : __('Free access ends on', 'fluent-smtp'), $date];
             } else {
                 $rows[] = [$status === 'trial' ? __('Sending stops on', 'fluent-smtp') : __('Free access until', 'fluent-smtp'), $date];
             }
@@ -428,7 +435,9 @@ class Handler extends BaseHandler
         $notice = null;
 
         if (!$canSend) {
-            if ($status === 'trial') {
+            if ($status === 'trial' && $until && $until > $now) {
+                $text = __('Your trial emails are used up. Subscribe to keep sending.', 'fluent-smtp');
+            } elseif ($status === 'trial') {
                 $text = __('Your trial has ended. Subscribe to keep sending.', 'fluent-smtp');
             } elseif ($status === 'comped') {
                 $text = __('Your free access has ended. Subscribe to keep sending.', 'fluent-smtp');
