@@ -694,17 +694,23 @@ class BaseHandler
     }
 
     /**
-     * Converts every string in a request payload from the email's charset to
-     * UTF-8, for providers that take JSON, which must be UTF-8. A site whose mail
-     * charset is ISO-8859-1, say, would otherwise lose its accented letters.
-     * Keys in $skip (base64 file contents) are ASCII already and left alone.
+     * Converts the strings in a request payload from the email's charset to UTF-8,
+     * for providers that take JSON, which must be UTF-8. A site whose mail charset
+     * is ISO-8859-1, say, would otherwise lose its accented letters.
+     *
+     * Message text is converted from the declared charset whatever its bytes look
+     * like: ISO-2022-JP, for one, is plain ASCII bytes that also read as valid
+     * UTF-8. Text that usually arrives as UTF-8 whatever the message charset (the
+     * sender name from settings, file names) is passed with $onlyIfInvalid, and is
+     * converted only when it is not valid UTF-8 already.
      *
      * @param mixed $value
      * @param string $charset The email's charset (PHPMailer::CharSet).
-     * @param string[] $skip
+     * @param string[] $skip Keys left alone (base64 file contents, or fields handled separately).
+     * @param bool $onlyIfInvalid
      * @return mixed
      */
-    protected static function toUtf8($value, $charset, array $skip = [])
+    protected static function toUtf8($value, $charset, array $skip = [], $onlyIfInvalid = false)
     {
         if (is_string($value)) {
             $charset = strtoupper(trim((string) $charset));
@@ -712,14 +718,7 @@ class BaseHandler
                 return $value;
             }
 
-            /*
-             * Text that is already valid UTF-8 is left as it is. Not every string comes
-             * from the message: the sender name and file names come from settings and
-             * the file system, in UTF-8, and converting them again garbled them
-             * ("Café" became "CafÃ©"). Text in a legacy charset with any non-ASCII byte
-             * is almost never valid UTF-8, so it is still converted.
-             */
-            if (preg_match('//u', $value)) {
+            if ($onlyIfInvalid && preg_match('//u', $value)) {
                 return $value;
             }
 
@@ -740,19 +739,19 @@ class BaseHandler
             }
             if (function_exists('iconv')) {
                 $converted = @iconv($charset, 'UTF-8//IGNORE', $value);
-                if (is_string($converted) && $converted !== '') {
+                if (is_string($converted) && ($converted !== '' || $value === '')) {
                     return $converted;
                 }
             }
 
-            // Neither knows the charset: JSON encoding replaces the invalid bytes.
+            // Neither knows the charset: JSON encoding replaces any invalid bytes.
             return $value;
         }
 
         if (is_array($value)) {
             foreach ($value as $key => $item) {
                 if (!in_array($key, $skip, true)) {
-                    $value[$key] = self::toUtf8($item, $charset, $skip);
+                    $value[$key] = self::toUtf8($item, $charset, $skip, $onlyIfInvalid);
                 }
             }
         }

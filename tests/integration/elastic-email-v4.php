@@ -122,4 +122,24 @@ return function () {
         FsmtpTest::assertSame('Café <sender@example.test>', $seen['body']['Content']['From'] ?? null, 'UTF-8 sender name kept');
         FsmtpTest::assertSame('Résumé', $seen['body']['Content']['Subject'] ?? null, 'ISO-8859-1 subject converted');
     });
+    FsmtpTest::case('Elastic Email: ISO-2022-JP text, whose bytes are also valid UTF-8, is converted', function () use ($send) {
+        if (!function_exists('mb_convert_encoding')) {
+            FsmtpTest::skip('mbstring is not available');
+            return;
+        }
+        $subject = mb_convert_encoding('日本語の件名', 'ISO-2022-JP', 'UTF-8');
+        $seen = $send([], function ($m) use ($subject) {
+            $m->CharSet = 'ISO-2022-JP';
+            $m->Subject = $subject;
+        });
+        FsmtpTest::assertSame('日本語の件名', $seen['body']['Content']['Subject'] ?? null, 'subject');
+    });
+
+    FsmtpTest::case('Elastic Email: ISO-8859-1 bytes that also form valid UTF-8 are still read as ISO-8859-1', function () use ($send) {
+        $seen = $send([], function ($m) {
+            $m->CharSet = 'ISO-8859-1';
+            $m->Subject = "\xC3\xA9t\xE9"; // "Ã©té" in ISO-8859-1
+        });
+        FsmtpTest::assertSame('Ã©té', $seen['body']['Content']['Subject'] ?? null, 'subject');
+    });
 };

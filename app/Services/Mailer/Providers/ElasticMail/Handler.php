@@ -112,7 +112,15 @@ class Handler extends BaseHandler
             $payload = ['Recipients' => $recipients, 'Content' => $content];
         }
 
-        $payload = self::toUtf8($payload, $charset, ['BinaryContent']);
+        // Message text from its declared charset; the sender name and file names,
+        // which usually arrive as UTF-8 already, only when they are not valid UTF-8.
+        $payload = self::toUtf8($payload, $charset, ['BinaryContent', 'From', 'Name']);
+        $payload['Content']['From'] = self::toUtf8($payload['Content']['From'], $charset, [], true);
+        if (!empty($payload['Content']['Attachments'])) {
+            foreach ($payload['Content']['Attachments'] as $i => $file) {
+                $payload['Content']['Attachments'][$i]['Name'] = self::toUtf8($file['Name'], $charset, [], true);
+            }
+        }
 
         try {
             $response = wp_remote_post($this->url . $endpoint, array_merge($this->getDefaultParams(), [
