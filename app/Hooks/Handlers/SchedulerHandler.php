@@ -323,6 +323,15 @@ class SchedulerHandler
                     );
                     continue;
                 }
+
+                if ($driver == 'webhook') {
+                    NotificationHelper::sendWebhookEvent(
+                        'connection_unhealthy',
+                        NotificationHelper::eventContextFromConnection($connection, $message),
+                        $channelSettings
+                    );
+                    continue;
+                }
             }
         }
     }
@@ -488,6 +497,11 @@ class SchedulerHandler
                     1, // High priority for failed emails
                     NotificationHelper::getNotificationHeading($viaFallback)
                 );
+                continue;
+            }
+
+            if ($driver == 'webhook') {
+                NotificationHelper::sendEmailAlertWebhook($handler, $logData, $channelSettings, $viaFallback);
                 continue;
             }
         }

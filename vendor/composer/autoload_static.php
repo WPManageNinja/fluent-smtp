@@ -42,6 +42,7 @@ class ComposerStaticInit9b719a7d374be78de74c2068943692fe
         'FluentMail\\App\\Http\\Controllers\\SettingsController' => __DIR__ . '/../..' . '/app/Http/Controllers/SettingsController.php',
         'FluentMail\\App\\Http\\Controllers\\SlackController' => __DIR__ . '/../..' . '/app/Http/Controllers/SlackController.php',
         'FluentMail\\App\\Http\\Controllers\\TelegramController' => __DIR__ . '/../..' . '/app/Http/Controllers/TelegramController.php',
+        'FluentMail\\App\\Http\\Controllers\\WebhookController' => __DIR__ . '/../..' . '/app/Http/Controllers/WebhookController.php',
         'FluentMail\\App\\Models\\Logger' => __DIR__ . '/../..' . '/app/Models/Logger.php',
         'FluentMail\\App\\Models\\Model' => __DIR__ . '/../..' . '/app/Models/Model.php',
         'FluentMail\\App\\Models\\Settings' => __DIR__ . '/../..' . '/app/Models/Settings.php',

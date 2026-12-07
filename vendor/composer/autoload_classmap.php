@@ -22,6 +22,7 @@ return array(
     'FluentMail\\App\\Http\\Controllers\\SettingsController' => $baseDir . '/app/Http/Controllers/SettingsController.php',
     'FluentMail\\App\\Http\\Controllers\\SlackController' => $baseDir . '/app/Http/Controllers/SlackController.php',
     'FluentMail\\App\\Http\\Controllers\\TelegramController' => $baseDir . '/app/Http/Controllers/TelegramController.php',
+    'FluentMail\\App\\Http\\Controllers\\WebhookController' => $baseDir . '/app/Http/Controllers/WebhookController.php',
     'FluentMail\\App\\Models\\Logger' => $baseDir . '/app/Models/Logger.php',
     'FluentMail\\App\\Models\\Model' => $baseDir . '/app/Models/Model.php',
     'FluentMail\\App\\Models\\Settings' => $baseDir . '/app/Models/Settings.php',
