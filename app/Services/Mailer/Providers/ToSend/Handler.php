@@ -435,14 +435,20 @@ class Handler extends BaseHandler
         $notice = null;
 
         if (!$canSend) {
-            if ($status === 'trial' && $until && $until > $now) {
-                $text = __('Your trial emails are used up. Subscribe to keep sending.', 'fluent-smtp');
-            } elseif ($status === 'trial') {
+            /*
+             * can_send is false for several reasons (an ended trial, used-up trial
+             * emails, a lapsed subscription, a payment on hold). Name the reason only
+             * when the other fields prove it; otherwise say only that it is paused.
+             */
+            $ended = $until && $until <= $now && in_array($status, ['trial', 'comped'], true);
+            if ($ended && $status === 'trial') {
                 $text = __('Your trial has ended. Subscribe to keep sending.', 'fluent-smtp');
-            } elseif ($status === 'comped') {
+            } elseif ($ended) {
                 $text = __('Your free access has ended. Subscribe to keep sending.', 'fluent-smtp');
+            } elseif ($status === 'trial' && $emailsLeft === 0) {
+                $text = __('Your trial emails are used up. Subscribe to keep sending.', 'fluent-smtp');
             } else {
-                $text = __('Subscribe to keep sending.', 'fluent-smtp');
+                $text = __('Check your plan in the toSend dashboard to keep sending.', 'fluent-smtp');
             }
             $notice = ['tone' => 'danger', 'title' => __('Sending is paused.', 'fluent-smtp'), 'text' => $text];
         } elseif ($until && $until > $now && $until - $now <= 30 * DAY_IN_SECONDS && in_array($status, ['trial', 'comped'], true)) {

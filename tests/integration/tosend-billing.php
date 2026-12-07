@@ -119,4 +119,17 @@ return function () {
         FsmtpTest::assert(!in_array('Sending stops on', $labels($s), true), 'no future "stops on"');
         FsmtpTest::assert(in_array('Trial ends on', $labels($s), true), 'the date is the trial end');
     });
+    FsmtpTest::case('toSend billing: a pause with no proven cause gets a neutral notice', function () use ($now, $day, $iso) {
+        foreach ([
+            'trial with emails left' => ['status' => 'trial', 'valid_until' => $iso($now + 20 * $day), 'trial_emails_left' => 900, 'can_send' => false],
+            'free access, future date' => ['status' => 'comped', 'valid_until' => $iso($now + 90 * $day), 'trial_emails_left' => null, 'can_send' => false],
+            'subscribed, payment on hold' => ['status' => 'subscribed', 'valid_until' => null, 'trial_emails_left' => null, 'can_send' => false],
+        ] as $label => $billing) {
+            $s = ToSendHandler::billingSummary($billing, $now);
+            FsmtpTest::assertSame('Sending is paused.', $s['notice']['title'] ?? null, $label . ': title');
+            FsmtpTest::assertSame('Check your plan in the toSend dashboard to keep sending.', $s['notice']['text'], $label . ': neutral text');
+        }
+        $s = ToSendHandler::billingSummary(['status' => 'comped', 'valid_until' => $iso($now - $day), 'can_send' => false], $now);
+        FsmtpTest::assert(strpos($s['notice']['text'], 'free access has ended') !== false, 'ended free access names it');
+    });
 };
