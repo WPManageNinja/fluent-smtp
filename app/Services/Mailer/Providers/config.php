@@ -13,8 +13,8 @@ return [
                 'title' => __('Get your API key', 'fluent-smtp'),
                 'doc'   => 'https://tosend.com/docs/guide/wordpress/',
                 'steps' => [
-                    sprintf(__('Add your sending domain in the %s and publish its DNS records.', 'fluent-smtp'), '<a href="https://dash.tosend.com/" target="_blank" rel="noopener">' . __('toSend dashboard', 'fluent-smtp') . '</a>'),
-                    sprintf(__('Open %s and create a key.', 'fluent-smtp'), '<a href="https://dash.tosend.com/app/api-keys" target="_blank" rel="noopener">' . __('API Keys', 'fluent-smtp') . '</a>'),
+                    sprintf(__('In the %s, add your sending domain and publish its DNS records. Wait until it shows Verified.', 'fluent-smtp'), '<a href="https://dash.tosend.com/" target="_blank" rel="noopener">' . __('toSend dashboard', 'fluent-smtp') . '</a>'),
+                    sprintf(__('Open %s and create a sending key, not an Admin key. It is shown only once.', 'fluent-smtp'), '<a href="https://dash.tosend.com/app/api-keys" target="_blank" rel="noopener">' . __('API Keys', 'fluent-smtp') . '</a>'),
                     __('Paste it here and save.', 'fluent-smtp'),
                 ]
             ],
@@ -63,7 +63,7 @@ return [
                 'steps' => [
                     __('Look up the SMTP host, port and sign-in details in your email host\'s help pages or dashboard.', 'fluent-smtp'),
                     __('Use port 587 with TLS, or port 465 with SSL, unless your host says otherwise.', 'fluent-smtp'),
-                    __('The username is often the full email address of the mailbox.', 'fluent-smtp'),
+                    __('The username is often the full email address of the mailbox. Use an app password if your host uses 2-step sign-in.', 'fluent-smtp'),
                 ]
             ],
             'provider' => 'Smtp',
@@ -96,9 +96,9 @@ return [
                 'doc'   => 'https://fluentsmtp.com/docs/set-up-amazon-ses-in-fluent-smtp/',
                 'steps' => [
                     sprintf(__('In the %s, verify your sending domain or email address under Identities.', 'fluent-smtp'), '<a href="https://console.aws.amazon.com/ses/" target="_blank" rel="noopener">' . __('Amazon SES console', 'fluent-smtp') . '</a>'),
-                    sprintf(__('In %s, create a user that may call ses:SendRawEmail, and ses:ListIdentities to list your verified senders here.', 'fluent-smtp'), '<a href="https://console.aws.amazon.com/iam/" target="_blank" rel="noopener">' . __('IAM', 'fluent-smtp') . '</a>'),
-                    __('Create an access key for that user and paste both keys here.', 'fluent-smtp'),
-                    __('Pick the region where your identities are verified. A new SES account sends only to verified addresses until AWS moves it out of the sandbox.', 'fluent-smtp'),
+                    sprintf(__('In %s, create a user allowed ses:SendRawEmail. Add ses:ListIdentities and ses:GetSendQuota to show your senders and limits here.', 'fluent-smtp'), '<a href="https://console.aws.amazon.com/iam/" target="_blank" rel="noopener">' . __('IAM', 'fluent-smtp') . '</a>'),
+                    __('Create an access key for that user (Application running outside AWS) and paste both keys here.', 'fluent-smtp'),
+                    __('Pick the region where your identities are verified. A new SES account sends only to verified addresses until AWS moves it out of the sandbox in that region.', 'fluent-smtp'),
                 ]
             ],
             'provider' => 'AmazonSes',
@@ -165,7 +165,8 @@ return [
                 'doc'   => 'https://fluentsmtp.com/docs/configure-mailgun-in-fluent-smtp-to-send-emails/',
                 'steps' => [
                     sprintf(__('Add and verify your sending domain under %s.', 'fluent-smtp'), '<a href="https://app.mailgun.com/mg/sending/domains" target="_blank" rel="noopener">' . __('Domains', 'fluent-smtp') . '</a>'),
-                    sprintf(__('Create a private API key under %s.', 'fluent-smtp'), '<a href="https://app.mailgun.com/settings/api_security" target="_blank" rel="noopener">' . __('API Security', 'fluent-smtp') . '</a>'),
+                    __('Enter the domain exactly as Mailgun lists it, such as mg.example.com.', 'fluent-smtp'),
+                    sprintf(__('Create a sending key for that domain (Domains → your domain → Sending keys), or an API key under %s.', 'fluent-smtp'), '<a href="https://app.mailgun.com/settings/api_security" target="_blank" rel="noopener">' . __('API Security', 'fluent-smtp') . '</a>'),
                     __('Pick the region, US or EU, that your domain is in.', 'fluent-smtp'),
                 ]
             ],
@@ -193,7 +194,7 @@ return [
                 'steps' => [
                     __('Authenticate your sending domain under Settings → Sender Authentication.', 'fluent-smtp'),
                     sprintf(__('Create an %s with Mail Send permission. It needs nothing else.', 'fluent-smtp'), '<a href="https://app.sendgrid.com/settings/api_keys" target="_blank" rel="noopener">' . __('API key', 'fluent-smtp') . '</a>'),
-                    __('Paste it here and save.', 'fluent-smtp'),
+                    __('Pick EU as the API region only if your account uses EU data residency. Then paste the key and save.', 'fluent-smtp'),
                 ]
             ],
             'provider' => 'SendGrid',
@@ -217,8 +218,8 @@ return [
                 'doc'   => 'https://fluentsmtp.com/docs/setting-up-sendinblue-mailer-in-fluent-smtp/',
                 'steps' => [
                     __('Add and authenticate your sending domain in Brevo.', 'fluent-smtp'),
-                    sprintf(__('Create an %s. An SMTP key will not work here.', 'fluent-smtp'), '<a href="https://app.brevo.com/settings/keys/api" target="_blank" rel="noopener">' . __('API key', 'fluent-smtp') . '</a>'),
-                    __('Paste it here and save.', 'fluent-smtp'),
+                    sprintf(__('Create an %s under Settings → SMTP & API. An SMTP key will not work here.', 'fluent-smtp'), '<a href="https://app.brevo.com/settings/keys/api" target="_blank" rel="noopener">' . __('API key', 'fluent-smtp') . '</a>'),
+                    __('Paste it here and save. If Brevo blocks the request, add your server\'s IP under Settings → Security → Authorized IPs.', 'fluent-smtp'),
                 ]
             ],
             'provider' => 'SendInBlue',
@@ -242,7 +243,7 @@ return [
                 'steps' => [
                     __('Add and verify a sending domain in SparkPost.', 'fluent-smtp'),
                     sprintf(__('Create an %s with Transmissions: Read/Write permission.', 'fluent-smtp'), '<a href="https://app.sparkpost.com/account/api-keys" target="_blank" rel="noopener">' . __('API key', 'fluent-smtp') . '</a>'),
-                    __('Paste it here and save.', 'fluent-smtp'),
+                    __('This works with US accounts (app.sparkpost.com). For an EU account, use Other SMTP instead.', 'fluent-smtp'),
                 ]
             ],
             'provider' => 'SparkPost',
@@ -267,8 +268,8 @@ return [
                 'doc'   => 'https://fluentsmtp.com/docs/set-up-the-pepipost-mailer-in-fluent-smtp/',
                 'steps' => [
                     __('Add and verify your sending domain in Netcore Email.', 'fluent-smtp'),
-                    sprintf(__('Copy the API key from %s.', 'fluent-smtp'), '<a href="https://app.pepipost.com/app/settings/integration" target="_blank" rel="noopener">' . __('Settings → Integration', 'fluent-smtp') . '</a>'),
-                    __('Paste it here and save.', 'fluent-smtp'),
+                    __('Go to Settings → Integrations → API and generate a key with Send email permission. It is shown only once.', 'fluent-smtp'),
+                    __('Paste it here and save. A new key can take 20 minutes to work.', 'fluent-smtp'),
                 ]
             ],
             'provider' => 'PepiPost',
@@ -292,7 +293,8 @@ return [
                 'steps' => [
                     __('Add a sender signature, or verify your domain, in Postmark.', 'fluent-smtp'),
                     sprintf(__('Open your server in %s, then its API Tokens tab.', 'fluent-smtp'), '<a href="https://account.postmarkapp.com/servers" target="_blank" rel="noopener">' . __('Servers', 'fluent-smtp') . '</a>'),
-                    __('Copy the Server API token and paste it here.', 'fluent-smtp'),
+                    __('Copy the Server API token, not the Account token, and paste it here.', 'fluent-smtp'),
+                    __('Leave Message Stream as outbound unless you made another stream.', 'fluent-smtp'),
                 ]
             ],
             'provider' => 'Postmark',
@@ -318,7 +320,7 @@ return [
                 'doc'   => 'https://fluentsmtp.com/docs/configure-elastic-email-in-fluent-smtp/',
                 'steps' => [
                     __('Add and verify your sending domain in Elastic Email.', 'fluent-smtp'),
-                    sprintf(__('Create an %s that may send email.', 'fluent-smtp'), '<a href="https://elasticemail.com/account#/settings/new/manage-api" target="_blank" rel="noopener">' . __('API key', 'fluent-smtp') . '</a>'),
+                    sprintf(__('In %s, create a key with custom permissions to send email and view the account. It is shown only once.', 'fluent-smtp'), '<a href="https://app.elasticemail.com/" target="_blank" rel="noopener">' . __('Settings → API', 'fluent-smtp') . '</a>'),
                     __('Paste it here and save.', 'fluent-smtp'),
                 ]
             ],
@@ -340,10 +342,11 @@ return [
             // Shown beside the form, as the steps to get the keys it asks for.
             'help'     => [
                 'title' => __('Get your API key', 'fluent-smtp'),
+                'doc'   => 'https://fluentsmtp.com/docs/configure-smtp2go-in-fluentsmtp-to-send-emails/',
                 'steps' => [
                     __('Add and verify your sender domain in SMTP2GO.', 'fluent-smtp'),
-                    sprintf(__('Create a key under %s.', 'fluent-smtp'), '<a href="https://app-eu.smtp2go.com/sending/apikeys/" target="_blank" rel="noopener">' . __('Sending → API Keys', 'fluent-smtp') . '</a>'),
-                    __('Pick the API region your account uses, then paste the key here.', 'fluent-smtp'),
+                    sprintf(__('Create a key under %s.', 'fluent-smtp'), '<a href="https://app.smtp2go.com/sending/apikeys/" target="_blank" rel="noopener">' . __('Sending → API Keys', 'fluent-smtp') . '</a>'),
+                    __('Paste it here. Keep API Region on Global, or pick the region nearest your server.', 'fluent-smtp'),
                 ]
             ],
             'provider' => 'Smtp2Go',
@@ -366,9 +369,9 @@ return [
                 'doc'   => 'https://fluentsmtp.com/docs/connect-gmail-or-google-workspace-emails-with-fluentsmtp/',
                 'steps' => [
                     sprintf(__('Create a project in the %s and enable the Gmail API.', 'fluent-smtp'), '<a href="https://console.cloud.google.com/" target="_blank" rel="noopener">' . __('Google Cloud Console', 'fluent-smtp') . '</a>'),
-                    __('Set up the OAuth consent screen, then create an OAuth client ID of type Web application.', 'fluent-smtp'),
-                    __('Add the Authorized Redirect URI shown here to that client.', 'fluent-smtp'),
-                    __('Paste the client ID and secret, then click Authenticate with Google.', 'fluent-smtp'),
+                    __('Set up Google Auth Platform (OAuth consent screen). For an External app, publish it: in Testing, access expires after 7 days.', 'fluent-smtp'),
+                    __('Create an OAuth client of type Web application, and add the Authorized Redirect URI shown here to it.', 'fluent-smtp'),
+                    __('Paste the client ID and secret, click Authenticate with Google, then paste the code into Access Token and save.', 'fluent-smtp'),
                 ]
             ],
             'provider' => 'Gmail',
@@ -395,10 +398,10 @@ return [
                 'title' => __('Get your Microsoft app keys', 'fluent-smtp'),
                 'doc'   => 'https://fluentsmtp.com/docs/setup-outlook-with-fluentsmtp/',
                 'steps' => [
-                    sprintf(__('In the %s, open App registrations and register a new app.', 'fluent-smtp'), '<a href="https://entra.microsoft.com/" target="_blank" rel="noopener">' . __('Microsoft Entra admin center', 'fluent-smtp') . '</a>'),
+                    sprintf(__('In the %s, open Entra ID → App registrations → New registration. Pick any Entra ID tenant plus personal Microsoft accounts; for Single tenant, enter its Directory (tenant) ID here.', 'fluent-smtp'), '<a href="https://entra.microsoft.com/" target="_blank" rel="noopener">' . __('Microsoft Entra admin center', 'fluent-smtp') . '</a>'),
                     __('Add the App Callback URL shown here as a Web redirect URI.', 'fluent-smtp'),
-                    __('Under API permissions, add Microsoft Graph Mail.Send. Under Certificates & secrets, create a client secret.', 'fluent-smtp'),
-                    __('Paste the Application (client) ID and secret, then authenticate.', 'fluent-smtp'),
+                    __('Under API permissions, add Microsoft Graph delegated permissions Mail.Send and Mail.Send.Shared. Under Certificates & secrets, create a client secret and copy its Value, not the Secret ID.', 'fluent-smtp'),
+                    __('Paste the client ID and secret Value, click Authenticate with Office365, then paste the code into Access Token and save.', 'fluent-smtp'),
                 ]
             ],
             'provider' => 'Outlook',
@@ -424,11 +427,11 @@ return [
             // Shown beside the form, as the steps to get the keys it asks for.
             'help'     => [
                 'title' => __('Get your API token', 'fluent-smtp'),
+                'doc'   => 'https://fluentsmtp.com/docs/configure-cloudflare-email-in-fluent-smtp/',
                 'steps' => [
-                    __('Add your sending domain to this Cloudflare account and turn on Email Sending for it.', 'fluent-smtp'),
-                    sprintf(__('Open %s and click Create Token.', 'fluent-smtp'), '<a href="https://dash.cloudflare.com/?to=/:account/api-tokens" target="_blank" rel="noopener">' . __('Account API Tokens', 'fluent-smtp') . '</a>'),
-                    __('Use a Custom policy with scope Entire Account, then pick Email & Messaging → Email Sending with Read and Edit.', 'fluent-smtp'),
-                    __('Paste the token here with your Account ID, shown on the account home page.', 'fluent-smtp'),
+                    __('In Compute → Email Service → Email Sending, onboard your sending domain. It must use Cloudflare DNS.', 'fluent-smtp'),
+                    sprintf(__('Open %s and create a token from scratch, for Entire Account, with Email Sending: Edit.', 'fluent-smtp'), '<a href="https://dash.cloudflare.com/?to=/:account/api-tokens" target="_blank" rel="noopener">' . __('Account API Tokens', 'fluent-smtp') . '</a>'),
+                    __('Paste the token and the Account ID of the same account. In the dashboard, press Ctrl/Cmd+K and search Copy account ID.', 'fluent-smtp'),
                 ]
             ],
             'provider' => 'Cloudflare',
