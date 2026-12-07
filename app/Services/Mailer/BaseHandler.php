@@ -912,12 +912,12 @@ class BaseHandler
                 if ($updated === false) {
                     global $wpdb;
                     fluentMailDebugLog('Failed to update email log after the fallback attempt - ' . $wpdb->last_error);
-                    $fallbackNote = (array) maybe_unserialize($stored['response']);
+                    $fallbackNote = $diagnostic;
                     unset($fallbackNote['fallback_response']);
                     $updated = $logger->updateLog([
                         'status'   => $data['status'],
                         'retries'  => $data['retries'],
-                        'response' => $this->serialize($fallbackNote)
+                        'response' => $storeBody ? $this->serialize($fallbackNote) : $logger->omitEmailBody(['response' => $fallbackNote])['response']
                     ], ['id' => $row['id']]);
                 }
 
