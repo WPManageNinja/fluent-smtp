@@ -242,8 +242,8 @@ return [
                 'doc'   => 'https://fluentsmtp.com/docs/configure-sparkpost-in-fluent-smtp-to-send-emails/',
                 'steps' => [
                     __('Add and verify a sending domain in SparkPost.', 'fluent-smtp'),
-                    sprintf(__('Create an %s with Transmissions: Read/Write permission.', 'fluent-smtp'), '<a href="https://app.sparkpost.com/account/api-keys" target="_blank" rel="noopener">' . __('API key', 'fluent-smtp') . '</a>'),
-                    __('This works with US accounts (app.sparkpost.com). For an EU account, use Other SMTP instead.', 'fluent-smtp'),
+                    __('Create an API key with Transmissions: Read/Write permission, at app.sparkpost.com, or app.eu.sparkpost.com for an EU account.', 'fluent-smtp'),
+                    __('Pick the Account Region your SparkPost account was created in, US or EU, then paste the key and save.', 'fluent-smtp'),
                 ]
             ],
             'provider' => 'SparkPost',
@@ -320,7 +320,7 @@ return [
                 'doc'   => 'https://fluentsmtp.com/docs/configure-elastic-email-in-fluent-smtp/',
                 'steps' => [
                     __('Add and verify your sending domain in Elastic Email.', 'fluent-smtp'),
-                    sprintf(__('In %s, create a key with custom permissions to send email and view the account. It is shown only once.', 'fluent-smtp'), '<a href="https://app.elasticemail.com/" target="_blank" rel="noopener">' . __('Settings → API', 'fluent-smtp') . '</a>'),
+                    sprintf(__('In %s, create a key with custom permissions to send email (Send Http) and to view the account. It is shown only once.', 'fluent-smtp'), '<a href="https://app.elasticemail.com/" target="_blank" rel="noopener">' . __('Settings → API', 'fluent-smtp') . '</a>'),
                     __('Paste it here and save.', 'fluent-smtp'),
                 ]
             ],
