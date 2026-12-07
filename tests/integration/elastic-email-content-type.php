@@ -4,7 +4,8 @@ use FluentMail\App\Services\Mailer\Providers\ElasticMail\Handler as ElasticMailH
 
 return function () {
     /*
-     * Elastic Email takes the body as bodyHtml and bodyText form fields. A content
+     * Elastic Email takes the body as HTML and PlainText parts (v4 `Content.Body`;
+     * v2 took bodyHtml and bodyText fields, the names these cases still use). A content
      * type with parameters must be read as its bare type, as the other providers
      * read it: a wp_mail_content_type filter returning "text/html; charset=UTF-8"
      * (Bit Form 3.5.0 does) sent the HTML as bodyText, so recipients saw the tags.
@@ -35,7 +36,7 @@ return function () {
             $requests[] = $args;
             return [
                 'headers'  => [],
-                'body'     => '{"success":true,"data":{"transactionid":"suite","messageid":"suite"}}',
+                'body'     => '{"TransactionID":"suite","MessageID":"suite"}',
                 'response' => ['code' => 200, 'message' => 'OK'],
                 'cookies'  => [],
                 'filename' => null,
@@ -62,14 +63,11 @@ return function () {
 
         FsmtpTest::assertSame(1, count($requests), "one request reached Elastic Email ($contentType)");
 
-        // The handler writes its own multipart body; empty fields are left out.
-        $headers = array_change_key_case((array) $requests[0]['headers'], CASE_LOWER);
-        FsmtpTest::assert((bool) preg_match('/boundary=(\S+)/', (string) ($headers['content-type'] ?? ''), $m), "request names its boundary ($contentType)");
+        // The body parts, under the v2 field names these cases use; empty parts are left out.
+        $json = json_decode((string) $requests[0]['body'], true);
         $fields = [];
-        foreach (explode('--' . $m[1], (string) $requests[0]['body']) as $part) {
-            if (preg_match('/name="?([^"\r\n;]+)"?\r\n\r\n(.*)\r\n$/s', $part, $p)) {
-                $fields[$p[1]] = $p[2];
-            }
+        foreach ((array) ($json['Content']['Body'] ?? []) as $part) {
+            $fields[$part['ContentType'] === 'HTML' ? 'bodyHtml' : 'bodyText'] = $part['Content'];
         }
 
         return $fields;

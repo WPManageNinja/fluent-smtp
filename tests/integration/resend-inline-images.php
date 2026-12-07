@@ -86,10 +86,10 @@ return function () {
     });
 
     FsmtpTest::case('resend: Elastic Email gets the image named by its cid and the original HTML', function () use ($resendThrough) {
-        $body = (string) $resendThrough(ElasticHandler::class, 'https://api.elasticemail.com/', 200, '{"success":true,"data":{"messageid":"suite"}}');
+        $body = json_decode((string) $resendThrough(ElasticHandler::class, 'https://api.elasticemail.com/', 200, '{"TransactionID":"suite","MessageID":"suite"}'), true);
 
-        FsmtpTest::assert(strpos($body, 'filename="logo"') !== false, 'named by cid');
-        FsmtpTest::assert(strpos($body, '<img src="cid:logo">') !== false, 'html unchanged');
+        FsmtpTest::assertSame(['logo'], array_column($body['Content']['Attachments'], 'Name'), 'named by cid');
+        FsmtpTest::assert(strpos($body['Content']['Body'][0]['Content'], '<img src="cid:logo">') !== false, 'html unchanged');
     });
 
     unlink($path);
