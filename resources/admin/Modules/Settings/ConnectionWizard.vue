@@ -38,7 +38,7 @@
             </div>
 
             <template v-if="connection.provider && !pickerOpen">
-                <div v-if="!hide_chosen" class="fsm_provider_chosen">
+                <div v-if="!hide_chosen" class="fsm_provider_chosen" :class="{ is_heading: is_new }">
                     <span class="fsm_provider_chosen_mark">
                         <img :src="providers[connection.provider].image"
                              :alt="providers[connection.provider].title"
@@ -47,7 +47,11 @@
                     <el-button v-if="!is_new" size="small" icon="FsmIconEdit" @click="picker_open = true">
                         {{ $t('change') }}
                     </el-button>
-                    <el-button v-else link class="fsm_provider_change_link" @click="picker_open = true">
+                    <template v-if="is_new">
+                        <span class="fsm_provider_chosen_sep"></span>
+                        <h2 class="fsm_provider_chosen_title">{{ $t('Connect %s', providers[connection.provider].title) }}</h2>
+                    </template>
+                    <el-button v-if="is_new" link class="fsm_provider_change_link" @click="picker_open = true">
                         {{ $t('Choose another service') }}
                     </el-button>
                 </div>

@@ -696,6 +696,32 @@ span.fss_header_action_right {
     }
   }
 
+  /* First run: the chosen service as the form's heading - mark, name, and the way back. */
+  .fsm_provider_chosen.is_heading {
+    margin-bottom: 18px;
+
+    .fsm_provider_chosen_mark {
+      width: auto;
+      height: 30px;
+      padding: 0;
+      border: 0;
+      background: none;
+    }
+  }
+
+  .fsm_provider_chosen_sep {
+    width: 1px;
+    height: 22px;
+    background: var(--fsm-border-strong);
+  }
+
+  .fsm_provider_chosen_title {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--fsm-heading);
+  }
+
   .fsm_provider_change_link {
     margin-left: auto;
     text-decoration: underline;

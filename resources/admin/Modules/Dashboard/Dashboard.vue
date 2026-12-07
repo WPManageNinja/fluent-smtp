@@ -14,7 +14,8 @@
                     <el-button @click="skip_recommended = true" type="info">{{ $t('Skip') }}</el-button>
                 </div>
                 <template v-else>
-                    <h2>{{ $t('__wizard_instruction') }}</h2>
+                    <!-- Once a service is picked, the wizard's own "Connect <service>" row says this. -->
+                    <h2 v-if="!new_connection.provider">{{ $t('__wizard_instruction') }}</h2>
                     <connection-wizard
                         :connection="new_connection"
                         :is_new="true"

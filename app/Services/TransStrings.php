@@ -104,6 +104,7 @@ class TransStrings
             'Cloudflare Email API Settings' => __('Cloudflare Email API Settings', 'fluent-smtp'),
             'Community' => __('Community', 'fluent-smtp'),
             'Confirm' => __('Confirm', 'fluent-smtp'),
+            'Connect %s' => __('Connect %s', 'fluent-smtp'),
             'Connect Discord' => __('Connect Discord', 'fluent-smtp'),
             'Connect Pushover' => __('Connect Pushover', 'fluent-smtp'),
             'Connected' => __('Connected', 'fluent-smtp'),
