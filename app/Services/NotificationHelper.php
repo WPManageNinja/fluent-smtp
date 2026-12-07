@@ -590,9 +590,7 @@ class NotificationHelper
             'sender_email' => '',
             'subject'      => '',
             'error'        => '',
-            'logs_url'     => admin_url(
-                'options-general.php?page=fluent-mail#/logs?per_page=10&page=1&status=failed&search='
-            ),
+            'logs_url'     => self::getLogsUrl(),
             'sent_at'      => gmdate('c'),
             'message'      => '',
             'message_markdown' => '',
@@ -634,7 +632,7 @@ class NotificationHelper
 
         if ($viaFallback) {
             // The row is marked sent by now, so the failed filter would hide it.
-            $context['logs_url'] = admin_url('options-general.php?page=fluent-mail#/logs?per_page=10&page=1&search=');
+            $context['logs_url'] = self::getLogsUrl(true);
         }
 
         $context['message'] = self::failedEmailMessage($context, $viaFallback);
