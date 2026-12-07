@@ -251,6 +251,13 @@ If you like this plugin, then consider checking out our other plugins:
 * [Ninja Charts – Best WP Charts Plugin for WordPress](https://wordpress.org/plugins/ninja-charts/)
 * [Paymattic – Simple Payment Donations & Subscriptions Plugin](https://wordpress.org/plugins/wp-payment-form/)
 
+== External services ==
+FluentSMTP connects to outside services only for features you set up:
+
+* **Your email service.** Each email is sent to the provider you connect (for example Amazon SES, Gmail, Microsoft 365, SendGrid, Mailgun, Postmark, Brevo, SparkPost, Netcore, Elastic Email, SMTP2GO, Cloudflare or toSend), with its recipients, content and attachments. Each connection is also checked once a day. The provider's own terms and privacy policy apply.
+* **fluentsmtp.com.** Used only when you turn these on: the Gmail / Google Workspace sign-in redirects through fluentsmtp.com/gapi/; Telegram and Slack failure alerts are relayed through fluentsmtp.com, with the provider name and error message; and the optional newsletter signup sends your name and email. [Terms](https://fluentsmtp.com/terms-and-conditions/), [Privacy Policy](https://fluentsmtp.com/privacy-policy/).
+* **Discord, Slack and Pushover.** Failure alerts go straight to the webhook or account you add.
+
 == Installation ==
 1. Install FluentSMTP either via the WordPress.org plugin repository or by uploading the files to your server.
 2. Activate FluentSMTP.
