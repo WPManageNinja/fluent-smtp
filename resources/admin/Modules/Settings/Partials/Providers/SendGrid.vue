@@ -52,12 +52,6 @@
                 {{ $t('__SENDGRID_REGION_TIP') }}
             </span>
         </el-form-item>
-
-        <span class="small-help-text" style="display:block;margin-top:-10px">
-            {{ $t('Get an API key from SendGrid:') }}
-            <a target="_blank" href="https://app.sendgrid.com/settings/api_keys">{{ $t('Create API Key.') }}</a>
-            {{ $t('The key only needs Mail Send permission.') }}
-        </span>
     </div>
 </template>
 

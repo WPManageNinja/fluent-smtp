@@ -17,30 +17,17 @@
                 {{ $t('Create a toSend account') }} &rarr;
             </el-button>
         </div>
-        <div class="fss_sidebar_card">
-            <h3>{{ $t('Get your API key') }}</h3>
-            <ol>
-                <li>
-                    {{ $t('Add your sending domain in the') }}
-                    <a target="_blank" rel="noopener" href="https://dash.tosend.com/">{{ $t('toSend dashboard') }}</a>
-                    {{ $t('and publish its DNS records.') }}
-                </li>
-                <li>
-                    {{ $t('Open') }}
-                    <a target="_blank" rel="noopener" href="https://dash.tosend.com/app/api-keys">{{ $t('API Keys') }}</a>
-                    {{ $t('and create a key.') }}
-                </li>
-                <li>{{ $t('Paste it here and save.') }}</li>
-            </ol>
-            <a class="fss_sidebar_link" target="_blank" rel="noopener" href="https://tosend.com/docs/guide/wordpress/">{{ $t('Read the full guide') }}</a>
-        </div>
+        <provider-help :provider="provider"/>
     </div>
 </template>
 
 <script>
+import ProviderHelp from '../ProviderHelp.vue';
+
 export default {
     name: 'TosendSidebar',
-    props: ['connection'],
+    components: { ProviderHelp },
+    props: ['connection', 'provider'],
     computed: {
         hasKey() {
             return this.connection.key_store === 'wp_config' || !!this.connection.api_key;

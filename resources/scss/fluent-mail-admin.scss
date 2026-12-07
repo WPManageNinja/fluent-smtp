@@ -726,6 +726,13 @@ span.fss_header_action_right {
       padding: 0;
       border: 0;
       background: none;
+
+      img {
+        height: 28px;
+        width: auto;
+        max-width: 160px;
+        max-height: none;
+      }
     }
   }
 

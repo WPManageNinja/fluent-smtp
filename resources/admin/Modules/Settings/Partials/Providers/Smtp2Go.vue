@@ -52,11 +52,6 @@
                 {{ $t('__SMTP2GO_REGION_TIP') }}
             </span>
         </el-form-item>
-
-        <span class="small-help-text" style="display:block;margin-top:-10px">
-            {{ $t('Get an API key from SMTP2GO:') }}
-            <a target="_blank" href="https://app-eu.smtp2go.com/sending/apikeys/">{{ $t('Create API Key.') }}</a>
-        </span>
     </div>
 </template>
 

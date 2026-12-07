@@ -20,14 +20,6 @@
                     />
 
                     <error :error="errors.get('api_key')" />
-
-                    <span class="small-help-text">
-                        {{ $t('Get an API key from Mailgun:') }}
-                        <a
-                            target="_blank"
-                            href="https://app.mailgun.com/settings/api_security"
-                        >{{ $t('Get a Private API Key.') }}</a>
-                    </span>
                 </el-form-item>
             </el-col>
             <el-col :md="12" :sm="24">

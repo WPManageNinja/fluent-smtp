@@ -169,14 +169,14 @@
                     on the screen bar the page title.
                 -->
                 </div>
-                <p v-if="providers[connection.provider].note" class="fsm_provider_note"
+                <p v-if="showNote" class="fsm_provider_note"
                    v-html="providers[connection.provider].note"></p>
                 <el-button v-loading="saving" @click="saveConnectionSettings()" type="primary">
                     {{ $t('Save Connection Settings') }}
                 </el-button>
                 </div>
                 <aside v-if="hasSidebar" class="fss_wizard_sidebar">
-                    <component :is="sidebarComponent" :connection="connection"/>
+                    <component :is="sidebarComponent" :connection="connection" :provider="providers[connection.provider]"/>
                 </aside>
                 </div>
             </template>
@@ -214,6 +214,7 @@ import each from 'lodash/each';
 import ConnectionProvider from './Partials/_ConnectionSelector';
 import Tosend from "./Partials/Providers/Tosend.vue";
 import TosendSidebar from "./Partials/Providers/TosendSidebar.vue";
+import ProviderHelp from "./Partials/ProviderHelp.vue";
 import cloudflare from './Partials/Providers/Cloudflare';
 
 export default {
@@ -235,6 +236,7 @@ export default {
         Error,
         ConnectionProvider,
         tosend_sidebar: TosendSidebar,
+        ProviderHelp,
         Tosend,
         cloudflare
     },
@@ -249,12 +251,26 @@ export default {
         }
     },
     computed: {
-        // A provider registers a help sidebar as `<provider>_sidebar`; shown on new connections only.
+        /*
+         * The sidebar beside the form: the provider's own (`<provider>_sidebar`, toSend's
+         * adds what toSend is) or the shared steps from its `help` in config.php.
+         */
         sidebarComponent() {
-            return this.connection.provider ? this.connection.provider + '_sidebar' : '';
+            const provider = this.connection.provider;
+            if (!provider) return '';
+            if (this.$options.components[provider + '_sidebar']) return provider + '_sidebar';
+            const config = this.providers[provider];
+            return config && config.help ? 'ProviderHelp' : '';
+        },
+        // A note that is only a link to a setup guide is left out when the sidebar links one.
+        showNote() {
+            const config = this.providers[this.connection.provider] || {};
+            if (!config.note) return false;
+            const sidebarGuide = this.hasSidebar && config.help && config.help.doc;
+            return !(sidebarGuide && config.note.indexOf('fluentsmtp.com/docs/') !== -1);
         },
         hasSidebar() {
-            return !this.connection_key && !!this.sidebarComponent && !!this.$options.components[this.sidebarComponent];
+            return !!this.sidebarComponent;
         },
         /* Open on purpose, or open because there is nothing to show instead. */
         pickerOpen() {
