@@ -610,14 +610,21 @@ span.fss_header_action_right {
    * Inside the card the provider's section comes first and the sections lose their
    * own boxes, divided by a rule instead.
    */
-  .fss_wizard_layout.has_sidebar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 320px;
-    gap: 22px;
-    align-items: start;
+  /*
+   * The connection form, for every provider: one card, the provider's settings first and
+   * the sender below, divided by a rule. A provider with a help sidebar (toSend) gets it
+   * beside a new connection.
+   */
+  .fss_wizard_layout {
+    &.has_sidebar {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 320px;
+      gap: 22px;
+      align-items: start;
 
-    @media (max-width: 1100px) {
-      grid-template-columns: minmax(0, 1fr);
+      @media (max-width: 1100px) {
+        grid-template-columns: minmax(0, 1fr);
+      }
     }
 
     .fss_wizard_main {
@@ -626,6 +633,10 @@ span.fss_header_action_right {
       border: 1px solid var(--fsm-border);
       border-radius: 8px;
       box-shadow: var(--fsm-shadow-card);
+
+      @media (max-width: 782px) {
+        padding: 18px 16px 20px;
+      }
     }
 
     .fss_wizard_sections.merged > .fss_config_section {
@@ -644,7 +655,9 @@ span.fss_header_action_right {
       }
     }
 
-    .fss_wizard_sections.merged > .fss_provider_section {
+    /* Shown first, so no rule above it; nor above the sender when it is alone (PHP mail). */
+    .fss_wizard_sections.merged > .fss_provider_section,
+    .fss_wizard_sections.merged > .fss_config_section:only-child {
       border-top: 0;
       padding-top: 0;
     }

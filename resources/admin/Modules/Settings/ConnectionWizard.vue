@@ -57,10 +57,12 @@
                 </div>
 
                 <!--
-                    On the first-run screen the provider's own section (account, API key)
-                    comes before the sender: a new user needs the account first, and the
-                    From Email has to be on the domain they verify there. Done with CSS
-                    `order` so the markup, and every other screen, stays as it was.
+                    One card for every provider: its own settings (keys, host, sign-in)
+                    first, then the sender, divided by a rule instead of two boxes. The
+                    provider's settings decide whether the connection works, and the From
+                    Email usually has to be on a domain verified there. Done with CSS
+                    `order`, so the markup stays as it was. A provider with a help sidebar
+                    (toSend) also gets that beside a new connection.
                 -->
                 <!--
                     A new connection to a provider with a help sidebar (toSend) is laid out
@@ -70,7 +72,7 @@
                 -->
                 <div class="fss_wizard_layout" :class="{ has_sidebar: hasSidebar }">
                 <div class="fss_wizard_main">
-                <div class="fss_wizard_sections" :class="{ provider_first: is_new || hasSidebar, merged: hasSidebar }">
+                <div class="fss_wizard_sections provider_first merged">
 
                 <div class="fss_config_section">
                     <h2 class="fs_config_title">{{ $t('Sender Settings') }}</h2>
