@@ -717,13 +717,16 @@ class BaseHandler
             }
 
             /*
-             * mbstring does not know every charset a site may use (Windows-1250, say),
-             * and on PHP 8 it throws a ValueError for one it does not know, which the
-             * @ does not catch. That case falls through to iconv.
+             * mbstring does not know every charset a site may use (Windows-1250, say).
+             * For one it does not know, PHP 8 throws a ValueError, which the @ does not
+             * catch, and PHP 7.4 warns and converts as if the text were in mbstring's
+             * internal charset, which leaves a "?" where a non-ASCII byte was.
+             * So mbstring is asked first whether it knows the charset; if it does not,
+             * that case falls through to iconv.
              */
             if (function_exists('mb_convert_encoding')) {
                 try {
-                    $converted = @mb_convert_encoding($value, 'UTF-8', $charset);
+                    $converted = @mb_check_encoding('', $charset) ? @mb_convert_encoding($value, 'UTF-8', $charset) : false;
                     if (is_string($converted)) {
                         return $converted;
                     }
