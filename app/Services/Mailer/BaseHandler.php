@@ -698,27 +698,21 @@ class BaseHandler
      * for providers that take JSON, which must be UTF-8. A site whose mail charset
      * is ISO-8859-1, say, would otherwise lose its accented letters.
      *
-     * Message text is converted from the declared charset whatever its bytes look
-     * like: ISO-2022-JP, for one, is plain ASCII bytes that also read as valid
-     * UTF-8. Text that usually arrives as UTF-8 whatever the message charset (the
-     * sender name from settings, file names) is passed with $onlyIfInvalid, and is
-     * converted only when it is not valid UTF-8 already.
+     * Text is converted from the charset it is known to be in, whatever its bytes
+     * look like: ISO-2022-JP, for one, is plain ASCII bytes that also read as valid
+     * UTF-8, so guessing from the bytes is wrong. The caller passes the charset of
+     * the text's origin (the message's, or the site's for text from settings).
      *
      * @param mixed $value
-     * @param string $charset The email's charset (PHPMailer::CharSet).
+     * @param string $charset The charset the text is in.
      * @param string[] $skip Keys left alone (base64 file contents, or fields handled separately).
-     * @param bool $onlyIfInvalid
      * @return mixed
      */
-    protected static function toUtf8($value, $charset, array $skip = [], $onlyIfInvalid = false)
+    protected static function toUtf8($value, $charset, array $skip = [])
     {
         if (is_string($value)) {
             $charset = strtoupper(trim((string) $charset));
             if ($charset === '' || $charset === 'UTF-8' || $charset === 'UTF8' || $charset === 'US-ASCII') {
-                return $value;
-            }
-
-            if ($onlyIfInvalid && preg_match('//u', $value)) {
                 return $value;
             }
 
@@ -751,7 +745,7 @@ class BaseHandler
         if (is_array($value)) {
             foreach ($value as $key => $item) {
                 if (!in_array($key, $skip, true)) {
-                    $value[$key] = self::toUtf8($item, $charset, $skip, $onlyIfInvalid);
+                    $value[$key] = self::toUtf8($item, $charset, $skip);
                 }
             }
         }

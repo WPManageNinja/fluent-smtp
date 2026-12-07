@@ -112,15 +112,17 @@ class Handler extends BaseHandler
             $payload = ['Recipients' => $recipients, 'Content' => $content];
         }
 
-        // Message text from its declared charset; the sender name and file names,
-        // which usually arrive as UTF-8 already, only when they are not valid UTF-8.
+        /*
+         * Each text from the charset it is in. Message text (subject, body,
+         * recipients, Reply-To, headers) is in the message's charset. The sender name
+         * is in the site's charset when it comes from the connection settings (as
+         * setFrom() takes it: Force Sender Name, or a name left as "WordPress"),
+         * and in the message's otherwise. File names come from the file system and
+         * are left as they are.
+         */
+        $fromCharset = $this->senderNameFromSettings() ? (string) get_option('blog_charset') : $charset;
         $payload = self::toUtf8($payload, $charset, ['BinaryContent', 'From', 'Name']);
-        $payload['Content']['From'] = self::toUtf8($payload['Content']['From'], $charset, [], true);
-        if (!empty($payload['Content']['Attachments'])) {
-            foreach ($payload['Content']['Attachments'] as $i => $file) {
-                $payload['Content']['Attachments'][$i]['Name'] = self::toUtf8($file['Name'], $charset, [], true);
-            }
-        }
+        $payload['Content']['From'] = self::toUtf8($payload['Content']['From'], $fromCharset);
 
         try {
             $response = wp_remote_post($this->url . $endpoint, array_merge($this->getDefaultParams(), [
@@ -151,6 +153,15 @@ class Handler extends BaseHandler
         $this->response = $returnResponse;
 
         return $this->handleResponse($this->response);
+    }
+
+    // Whether setFrom() took the sender name from the connection settings.
+    protected function senderNameFromSettings()
+    {
+        $name = (string) $this->getSetting('sender_name');
+
+        return $name !== '' && (string) $this->getParam('sender_name') === $name
+            && ($this->getSetting('force_from_name') == 'yes' || $this->phpMailer->FromName == 'WordPress' || $this->phpMailer->FromName === $name);
     }
 
     /**

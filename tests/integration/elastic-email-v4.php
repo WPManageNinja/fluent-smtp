@@ -94,7 +94,8 @@ return function () {
         FsmtpTest::assertSame('https://api.elasticemail.com/v4/emails/transactional', $seen['url'], 'other headers stay transactional');
     });
     FsmtpTest::case('Elastic Email: an ISO-8859-1 email reaches v4 as UTF-8', function () use ($send) {
-        $seen = $send(['sender_name' => "Caf\xE9"], function ($m) {
+        // The sender name comes from settings, so it is in the site's charset (UTF-8 here).
+        $seen = $send(['sender_name' => 'Café'], function ($m) {
             $m->CharSet = 'ISO-8859-1';
             $m->Subject = "R\xE9sum\xE9";
             $m->Body = "<p>Cr\xE8me br\xFBl\xE9e</p>";
@@ -114,7 +115,7 @@ return function () {
         FsmtpTest::assertSame('Špedát', $seen['body']['Content']['Subject'] ?? null, 'subject converted');
     });
 
-    FsmtpTest::case('Elastic Email: UTF-8 text in an ISO-8859-1 email is not converted twice', function () use ($send) {
+    FsmtpTest::case('Elastic Email: a sender name from settings is read in the site charset, not the email\'s', function () use ($send) {
         $seen = $send(['sender_name' => 'Café'], function ($m) {
             $m->CharSet = 'ISO-8859-1';
             $m->Subject = "R\xE9sum\xE9";
@@ -141,5 +142,14 @@ return function () {
             $m->Subject = "\xC3\xA9t\xE9"; // "Ã©té" in ISO-8859-1
         });
         FsmtpTest::assertSame('Ã©té', $seen['body']['Content']['Subject'] ?? null, 'subject');
+    });
+    FsmtpTest::case('Elastic Email: a sender name from the email is read in the email charset, and file names are kept', function () use ($send) {
+        $seen = $send(['sender_name' => 'Settings Name', 'force_from_name' => 'no'], function ($m) {
+            $m->CharSet = 'ISO-8859-1';
+            $m->FromName = "Caf\xE9 Bar";
+            $m->addStringAttachment('x', 'café.txt');
+        });
+        FsmtpTest::assertSame('Café Bar <sender@example.test>', $seen['body']['Content']['From'] ?? null, 'email sender name converted');
+        FsmtpTest::assertSame('café.txt', $seen['body']['Content']['Attachments'][0]['Name'] ?? null, 'file name kept');
     });
 };
