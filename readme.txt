@@ -3,7 +3,7 @@ Contributors: techjewel, wpmanageninja, heera, adreastrian
 Tags: smtp, wp mail smtp, amazon ses, sendgrid, mailgun
 Requires at least: 6.5
 Tested up to: 7.1
-Stable tag: 2.4.5
+Stable tag: 2.5.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
@@ -353,6 +353,14 @@ We use Patchstack to manage security reports. <a href="https://patchstack.com/da
 6. Email details: preview the message and check how it was delivered
 
 == Changelog ==
+
+= 2.5.0 (Date: Dec 07, 2026) =
+- Redesigned the connection form, with a sidebar of setup steps for every email service
+- Added toSend as the recommended provider, with its plan status in the connection details
+- Moved Elastic Email to its v4 API, and added the SparkPost EU region and the remaining Amazon SES regions
+- Added custom headers on Brevo and SMTP2GO, inline images on toSend, Brevo and Elastic Email, and the SMTP server's reason for a failed send
+- Improved security: the Elastic Email and toSend API keys are sent in a header, not the URL
+- Fixed errors on Netcore and on non-UTF-8 email with Elastic Email, non-ASCII text lost on resend, and other minor issues
 
 = 2.4.5 (Date: Nov 04, 2026) =
 - Added the SendGrid EU region and an API region choice for SMTP2GO
