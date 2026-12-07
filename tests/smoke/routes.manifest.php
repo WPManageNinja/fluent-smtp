@@ -1,6 +1,6 @@
 <?php
 /**
- * All 44 routes from app/Http/routes.php.
+ * All 45 routes from app/Http/routes.php.
  *
  * GET variations mirror the actual values/options in resources/admin. POST
  * payloads preserve the request shapes used by the SPA and are intentionally
