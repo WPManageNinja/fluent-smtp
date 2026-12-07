@@ -34,8 +34,9 @@ class Logger extends Model
      * Columns log navigation may filter on. `filter_by` arrives from the
      * request and lands in the query as an identifier, which prepare() cannot
      * bind, so a value outside this list is dropped instead of interpolated.
-     * Every key is re-checked against it in buildWhere()'s loop, which is the
-     * one place an identifier is written into SQL.
+     * Every key is re-checked against it in buildWhere()'s loop. The only other
+     * identifiers buildWhere() writes are search columns, taken from
+     * $fillables and $searchables.
      */
     protected $filterables = [
         'status',
@@ -137,33 +138,24 @@ class Logger extends Model
             $where['created_at'] = $dateRange;
         }
 
-        if (isset($data['query']) && is_scalar($data['query']) && trim($data['query']) !== '') {
-            $query = trim($data['query']);
-            $columns = $this->searchables;
+        /*
+         * The search box, read exactly as get() reads it for the list: a
+         * `column:text` search of any fillable column, otherwise the text in
+         * any searchable column, always LIKE, and ANDed with the filters. The
+         * viewer's Prev and Next walk the list the search produced, so any
+         * other reading leaves them on rows the list did not show.
+         */
+        $hasSearch = !empty($data['query']) && is_scalar($data['query']);
+        $search = $hasSearch ? trim(sanitize_text_field($data['query'])) : '';
+        $searchColumns = $this->searchables;
 
-            /*
-             * The same reading get() gives the search box: `subject:invoice` is a
-             * search of that one column, not of every column for the literal text.
-             * The viewer's Prev and Next walk the list the search produced, so a
-             * column search that the list understood and the navigation did not
-             * left Next with nothing to land on.
-             */
-            if (strpos($query, ':')) {
-                $parts = explode(':', $query);
-                $column = array_shift($parts);
+        if ($hasSearch && strpos($search, ':')) {
+            $parts = explode(':', $search);
+            $column = array_shift($parts);
 
-                if (in_array($column, $this->filterables, true)) {
-                    $columns = [$column];
-                    $query = trim(implode(':', $parts));
-                }
-            }
-
-            foreach ($columns as $column) {
-                if (isset($where[$column])) {
-                    $where[$column] .= '|' . $query;
-                } else {
-                    $where[$column] = $query;
-                }
+            if (in_array($column, $this->fillables, true)) {
+                $searchColumns = [$column];
+                $search = trim(implode(':', $parts));
             }
         }
 
@@ -208,6 +200,15 @@ class Logger extends Model
 
         if ($orWhere) {
             $orWhere = 'AND (' . trim($orWhere, 'OR ') . ')';
+        }
+
+        if ($hasSearch) {
+            $searchOr = [];
+            foreach ($searchColumns as $column) {
+                $args[] = '%' . $this->db->esc_like($search) . '%';
+                $searchOr[] = "`{$column}` LIKE '%s'";
+            }
+            $orWhere .= ' AND (' . implode(' OR ', $searchOr) . ')';
         }
 
         $whereClause = implode(' ', [$whereClause, trim($andWhere), $orWhere]);
@@ -478,11 +479,13 @@ class Logger extends Model
                 'created_at' => current_time('mysql')
             ]);
 
-            return $this->getDb()->table(FLUENT_MAIL_DB_PREFIX . 'email_logs')
+            $id = $this->getDb()->table(FLUENT_MAIL_DB_PREFIX . 'email_logs')
                 ->insert($data);
 
+            return is_numeric($id) ? (int) $id : 0;
         } catch (Exception $e) {
-            return $e;
+            fluentMailDebugLog('Failed to insert email log - ' . $e->getMessage());
+            return 0;
         }
     }
 
@@ -636,12 +639,21 @@ class Logger extends Model
         return $statuses;
     }
 
+    /**
+     * One log row, with `extra` and `response` unserialized.
+     *
+     * @param int $id
+     * @return array|null Null when no row has this id.
+     */
     public function find($id)
     {
-
         $row = $this->getDb()->table(FLUENT_MAIL_DB_PREFIX . 'email_logs')
             ->where('id', $id)
             ->first();
+
+        if (!$row) {
+            return null;
+        }
 
         $row->extra = $this->unserialize($row->extra);
 
@@ -654,6 +666,11 @@ class Logger extends Model
     {
         $email = $this->find($id);
 
+        // Deleted since the list was loaded (another admin, the log purge, Delete All).
+        if (!$email) {
+            throw new \Exception(esc_html__('This email log no longer exists.', 'fluent-smtp'), 404);
+        }
+
         if (!empty($email['extra']['body_omitted'])) {
             throw new LogBodyOmittedException(
                 __('The email body was omitted from this log. This email cannot be resent.', 'fluent-smtp'),
@@ -665,6 +682,10 @@ class Logger extends Model
         $email['headers']     = $this->unserialize($email['headers']);
         $email['attachments'] = $this->unserialize($email['attachments']);
         $email['extra']       = $this->unserialize($email['extra']);
+
+        if (is_array($email['extra']) && !empty($email['extra']['body_not_logged'])) {
+            throw new Exception(__("This email can't be resent because its content could not be saved in the log.", 'fluent-smtp'), 422);
+        }
 
         /*
          * Files still on disk go out again under their original name, and inline
@@ -762,6 +783,24 @@ class Logger extends Model
                     $headers[] = "{$key}: $value";
                 }
             }
+        }
+
+        /*
+         * Custom headers stored at send time. A resend to other recipients carries
+         * none, as with Cc and Bcc, so the original recipient's unsubscribe link
+         * does not reach them. Headers the lines above already rebuild are not
+         * repeated, and Message-ID and Date are left out: a resend is a new message.
+         */
+        $notReplayed = ['from', 'cc', 'bcc', 'reply-to', 'content-type', 'message-id', 'date'];
+        $storedHeaders = (!$hasCustomRecipients && isset($email['extra']['custom_headers']))
+            ? (array) $email['extra']['custom_headers']
+            : [];
+
+        foreach ($storedHeaders as $header) {
+            if (!isset($header['key'], $header['value']) || in_array(strtolower(trim($header['key'])), $notReplayed, true)) {
+                continue;
+            }
+            $headers[] = $header['key'] . ': ' . $header['value'];
         }
 
         $headers = array_merge($headers, [

@@ -3,17 +3,27 @@
     <p style="color: red;" class="connection_info_error"><?php esc_html_e('Connection Error: ', 'fluent-smtp') ?><?php echo wp_kses_post($error); ?></p>
     <?php endif; ?>
 
+    <?php if (!empty($billing['notice'])): $fsmtpNotice = $billing['notice']; ?>
+    <div class="fss_tosend_billing_notice is_<?php echo esc_attr($fsmtpNotice['tone']); ?>">
+        <p>
+            <strong><?php echo esc_html($fsmtpNotice['title']); ?></strong>
+            <?php if ($fsmtpNotice['text']): ?><br><?php echo esc_html($fsmtpNotice['text']); ?><?php endif; ?>
+        </p>
+        <a class="el-button <?php echo $fsmtpNotice['tone'] === 'danger' ? 'el-button--primary' : ''; ?>" target="_blank" rel="noopener" href="<?php echo esc_url($billing['subscribe_url']); ?>"><?php esc_html_e('Subscribe', 'fluent-smtp'); ?></a>
+    </div>
+    <?php endif; ?>
+
     <table class="wp-list-table widefat striped">
         <tr>
             <th><?php esc_html_e('Connection Type', 'fluent-smtp') ?></th>
             <td>toSend</td>
         </tr>
-        <?php if(isset($stats['monthly_email_limit'])): ?>
+        <?php if (!empty($billing['rows'])): foreach ($billing['rows'] as $fsmtpRow): ?>
         <tr>
-            <th><?php esc_html_e('Monthly Email Limit', 'fluent-smtp') ?></th>
-            <td><?php echo (int) $stats['monthly_email_limit']; ?></td>
+            <th><?php echo esc_html($fsmtpRow[0]); ?></th>
+            <td><?php echo esc_html($fsmtpRow[1]); ?></td>
         </tr>
-        <?php endif; ?>
+        <?php endforeach; endif; ?>
         <?php if(isset($stats['emails_sent_last_24hrs'])): ?>
         <tr>
             <th><?php esc_html_e('Sent in last 24 hours', 'fluent-smtp') ?></th>

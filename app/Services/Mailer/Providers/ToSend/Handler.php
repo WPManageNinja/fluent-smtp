@@ -71,11 +71,11 @@ class Handler extends BaseHandler
          * repeated header name, so the last occurrence wins; this matches the
          * Cloudflare handler, which builds the same shape.
          */
-        $customHeaders = $this->phpMailer->getCustomHeaders();
+        $customHeaders = $this->getCustomHeaderList();
         if (!empty($customHeaders)) {
             $headers = [];
             foreach ($customHeaders as $header) {
-                $headers[$header[0]] = $header[1];
+                $headers[$header['key']] = $header['value'];
             }
             if (!empty($headers)) {
                 $body['headers'] = $headers;
@@ -193,11 +193,20 @@ class Handler extends BaseHandler
         return array_values(array_filter($emails));
     }
 
+    /**
+     * The attachments for toSend's `attachments` field.
+     *
+     * An embedded image carries its cid as `content_id`, which makes toSend send
+     * it inline with that Content-ID, so the HTML's `cid:` reference shows it.
+     * toSend keeps the cid apart from the file name, so no renaming is needed.
+     */
     protected function getAttachments()
     {
         $attachments = [];
+        $rows = $this->getParam('attachments');
+        $contentIds = self::inlineContentIds($rows);
 
-        foreach ($this->getParam('attachments') as $attachment) {
+        foreach ($rows as $key => $attachment) {
             try {
                 $file = self::attachmentContent($attachment);
             } catch (\Exception $e) {
@@ -205,14 +214,69 @@ class Handler extends BaseHandler
                 continue;
             }
 
-            $attachments[] = [
-                'type'    => self::attachmentType($attachment),
-                'name'    => self::attachmentName($attachment),
-                'content' => trim(chunk_split(base64_encode($file), 76, "\n"))
+            $row = [
+                'type'    => self::toSendType(self::attachmentType($attachment)),
+                // toSend writes the name into name="..." and filename="..." unescaped.
+                'name'    => str_replace('"', '', self::attachmentName($attachment)),
+                // One line: toSend wraps it at 76 itself, counting any \n we add, which
+                // left bare LFs and uneven lines in the MIME it builds.
+                'content' => base64_encode($file)
             ];
+
+            $contentId = self::toSendContentId($attachment, isset($contentIds[$key]) ? $contentIds[$key] : '');
+
+            // A string compare: "0" is a valid cid (WordPress's list-keyed $embeds use cid:0).
+            if ($contentId !== '') {
+                $row['content_id'] = $contentId;
+            }
+
+            $attachments[] = $row;
         }
 
         return $attachments;
+    }
+
+    /**
+     * The cid to send as `content_id`, or '' to send the part as a normal attachment.
+     *
+     * The cid must be exactly the one the HTML uses: inlineContentIds() removes
+     * quotes and angle brackets, so a cid it changed is not sent, or the HTML's
+     * cid: would point at nothing. toSend refuses the whole email (422) for a
+     * content_id outside 1-250 printable ASCII characters, or holding < > " or a
+     * backslash, so such a cid is not sent either.
+     *
+     * @param array  $attachment One row of PHPMailer::getAttachments()
+     * @param string $contentId  Its cid from inlineContentIds(), '' for none.
+     * @return string
+     */
+    protected static function toSendContentId($attachment, $contentId)
+    {
+        $contentId = (string) $contentId;
+        // Compared untrimmed: any change, even trimmed spaces, means the HTML's cid differs.
+        $original = isset($attachment[7]) && is_scalar($attachment[7]) ? (string) $attachment[7] : '';
+
+        if ($contentId === '' || $original !== $contentId) {
+            return '';
+        }
+
+        if (!preg_match('/^[\x21-\x7E]{1,250}$/', $contentId) || preg_match('/[<>"\\\\]/', $contentId)) {
+            return '';
+        }
+
+        return $contentId;
+    }
+
+    /**
+     * toSend allow-lists the MIME type and refuses the non-standard spellings of JPEG.
+     *
+     * @param string $type
+     * @return string
+     */
+    protected static function toSendType($type)
+    {
+        $type = strtolower((string) $type);
+
+        return in_array($type, ['image/jpg', 'image/pjpeg'], true) ? 'image/jpeg' : $type;
     }
 
     protected function getRequestHeaders()
@@ -306,6 +370,108 @@ class Handler extends BaseHandler
     }
 
 
+    /**
+     * The plan rows and notice for the connection's info panel, from the `billing`
+     * block of toSend's GET /v2/info:
+     * { status: trial|comped|subscribed|unsubscribed|legacy, valid_until: ISO-8601|null,
+     *   trial_emails_left: int|null, can_send: bool }.
+     *
+     * Nothing is shown when the block is missing (older API, or an account that
+     * never had a trial) or for a legacy account. A notice shows only when sending
+     * is paused, or when a trial or free access ends within 30 days. The info panel
+     * calls /v2/info when it is opened, never on a send.
+     *
+     * @param mixed $billing
+     * @param int|null $now Unix time, for tests.
+     * @return array|null ['rows' => [[label, value]], 'notice' => null|[tone, title, text], 'subscribe_url' => string]
+     */
+    public static function billingSummary($billing, $now = null)
+    {
+        if (!is_array($billing) || empty($billing['status']) || !is_string($billing['status'])) {
+            return null;
+        }
+
+        $labels = [
+            'trial'        => __('Free trial', 'fluent-smtp'),
+            'comped'       => __('Free access', 'fluent-smtp'),
+            'subscribed'   => __('Paid plan', 'fluent-smtp'),
+            'unsubscribed' => __('No active plan', 'fluent-smtp'),
+        ];
+
+        $status = $billing['status'];
+        if (!isset($labels[$status])) {
+            return null; // legacy, or a status this version does not know
+        }
+
+        $now = $now === null ? time() : (int) $now;
+        $canSend = !array_key_exists('can_send', $billing) || $billing['can_send'] !== false;
+        $until = !empty($billing['valid_until']) && is_string($billing['valid_until']) ? strtotime($billing['valid_until']) : false;
+        // wp_date() shows the moment in the site's timezone; date_i18n() would format it as UTC.
+        $date = $until ? wp_date(get_option('date_format') ?: 'F j, Y', $until) : '';
+
+        $rows = [[__('Plan', 'fluent-smtp'), $labels[$status]]];
+
+        /*
+         * The date's label follows whether toSend still sends. A trial whose emails
+         * ran out before its end date is paused with a future date: that date is
+         * when the trial ends, not when sending stops.
+         */
+        if ($until && in_array($status, ['trial', 'comped'], true)) {
+            if ($until <= $now) {
+                $rows[] = [$status === 'trial' ? __('Trial ended on', 'fluent-smtp') : __('Free access ended on', 'fluent-smtp'), $date];
+            } elseif (!$canSend) {
+                $rows[] = [$status === 'trial' ? __('Trial ends on', 'fluent-smtp') : __('Free access ends on', 'fluent-smtp'), $date];
+            } else {
+                $rows[] = [$status === 'trial' ? __('Sending stops on', 'fluent-smtp') : __('Free access until', 'fluent-smtp'), $date];
+            }
+        }
+
+        $emailsLeft = null;
+        if ($status === 'trial' && isset($billing['trial_emails_left']) && is_numeric($billing['trial_emails_left'])) {
+            $emailsLeft = max(0, (int) $billing['trial_emails_left']);
+            $rows[] = [__('Trial emails left', 'fluent-smtp'), number_format_i18n($emailsLeft)];
+        }
+
+        $notice = null;
+
+        if (!$canSend) {
+            /*
+             * can_send is false for several reasons (an ended trial, used-up trial
+             * emails, a lapsed subscription, a payment on hold). Name the reason only
+             * when the other fields prove it; otherwise say only that it is paused.
+             */
+            $ended = $until && $until <= $now && in_array($status, ['trial', 'comped'], true);
+            if ($ended && $status === 'trial') {
+                $text = __('Your trial has ended. Subscribe to keep sending.', 'fluent-smtp');
+            } elseif ($ended) {
+                $text = __('Your free access has ended. Subscribe to keep sending.', 'fluent-smtp');
+            } elseif ($status === 'trial' && $emailsLeft === 0) {
+                $text = __('Your trial emails are used up. Subscribe to keep sending.', 'fluent-smtp');
+            } else {
+                $text = __('Check your plan in the toSend dashboard to keep sending.', 'fluent-smtp');
+            }
+            $notice = ['tone' => 'danger', 'title' => __('Sending is paused.', 'fluent-smtp'), 'text' => $text];
+        } elseif ($until && $until > $now && $until - $now <= 30 * DAY_IN_SECONDS && in_array($status, ['trial', 'comped'], true)) {
+            if ($status === 'trial') {
+                /* translators: %s: the date the trial ends */
+                $title = sprintf(__('Your toSend trial ends on %s.', 'fluent-smtp'), $date);
+                /* translators: %s: number of trial emails left */
+                $text = $emailsLeft === null ? '' : sprintf(__('%s trial emails left.', 'fluent-smtp'), number_format_i18n($emailsLeft));
+            } else {
+                /* translators: %s: the date free access ends */
+                $title = sprintf(__('Your free toSend access ends on %s.', 'fluent-smtp'), $date);
+                $text = __('Subscribe to keep sending after that.', 'fluent-smtp');
+            }
+            $notice = ['tone' => 'info', 'title' => $title, 'text' => $text];
+        }
+
+        return [
+            'rows'          => $rows,
+            'notice'        => $notice,
+            'subscribe_url' => 'https://dash.tosend.com/app/billing',
+        ];
+    }
+
     public function getConnectionInfo($connection)
     {
         $connection = $this->filterConnectionVars($connection);
@@ -323,6 +489,7 @@ class Handler extends BaseHandler
                 'connection'    => $connection,
                 'valid_senders' => [$connection['sender_email']],
                 'stats'         => $stats['account'] ?? [],
+                'billing'       => self::billingSummary($stats['billing'] ?? null),
                 'error'         => $error
             ]);
 
@@ -338,6 +505,7 @@ class Handler extends BaseHandler
         $info = (string)fluentMail('view')->make('admin.tosend_mailer_connection_info', [
             'connection' => $connection,
             'stats'      => $stats['account'] ?? [],
+            'billing'    => self::billingSummary($stats['billing'] ?? null),
             'error'      => $error
         ]);
 
