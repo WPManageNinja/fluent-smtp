@@ -94,7 +94,8 @@ return function () {
         FsmtpTest::assertSame('https://api.elasticemail.com/v4/emails/transactional', $seen['url'], 'other headers stay transactional');
     });
     FsmtpTest::case('Elastic Email: an ISO-8859-1 email reaches v4 as UTF-8', function () use ($send) {
-        $seen = $send(['sender_name' => "Caf\xE9"], function ($m) {
+        // The sender name comes from settings, so it is in the site's charset (UTF-8 here).
+        $seen = $send(['sender_name' => 'Café'], function ($m) {
             $m->CharSet = 'ISO-8859-1';
             $m->Subject = "R\xE9sum\xE9";
             $m->Body = "<p>Cr\xE8me br\xFBl\xE9e</p>";
@@ -103,5 +104,52 @@ return function () {
         FsmtpTest::assertSame('<p>Crème brûlée</p>', $seen['body']['Content']['Body'][0]['Content'] ?? null, 'body');
         FsmtpTest::assertSame('utf-8', $seen['body']['Content']['Body'][0]['Charset'] ?? null, 'charset');
         FsmtpTest::assertSame('Café <sender@example.test>', $seen['body']['Content']['From'] ?? null, 'from name');
+    });
+    FsmtpTest::case('Elastic Email: a charset mbstring does not know (Windows-1250) still sends, converted by iconv', function () use ($send) {
+        $seen = $send([], function ($m) {
+            $m->CharSet = 'Windows-1250';
+            $m->Subject = "\x8Aped\xE1t"; // Špedát in Windows-1250
+            $m->Body = '<p>body</p>';
+        });
+        FsmtpTest::assert(!($seen['result'] instanceof \Throwable) || $seen['result'] instanceof \PHPMailer\PHPMailer\Exception, 'no fatal: ' . (is_object($seen['result']) ? get_class($seen['result']) : 'ok'));
+        FsmtpTest::assertSame('Špedát', $seen['body']['Content']['Subject'] ?? null, 'subject converted');
+    });
+
+    FsmtpTest::case('Elastic Email: a sender name from settings is read in the site charset, not the email\'s', function () use ($send) {
+        $seen = $send(['sender_name' => 'Café'], function ($m) {
+            $m->CharSet = 'ISO-8859-1';
+            $m->Subject = "R\xE9sum\xE9";
+        });
+        FsmtpTest::assertSame('Café <sender@example.test>', $seen['body']['Content']['From'] ?? null, 'UTF-8 sender name kept');
+        FsmtpTest::assertSame('Résumé', $seen['body']['Content']['Subject'] ?? null, 'ISO-8859-1 subject converted');
+    });
+    FsmtpTest::case('Elastic Email: ISO-2022-JP text, whose bytes are also valid UTF-8, is converted', function () use ($send) {
+        if (!function_exists('mb_convert_encoding')) {
+            FsmtpTest::skip('mbstring is not available');
+            return;
+        }
+        $subject = mb_convert_encoding('日本語の件名', 'ISO-2022-JP', 'UTF-8');
+        $seen = $send([], function ($m) use ($subject) {
+            $m->CharSet = 'ISO-2022-JP';
+            $m->Subject = $subject;
+        });
+        FsmtpTest::assertSame('日本語の件名', $seen['body']['Content']['Subject'] ?? null, 'subject');
+    });
+
+    FsmtpTest::case('Elastic Email: ISO-8859-1 bytes that also form valid UTF-8 are still read as ISO-8859-1', function () use ($send) {
+        $seen = $send([], function ($m) {
+            $m->CharSet = 'ISO-8859-1';
+            $m->Subject = "\xC3\xA9t\xE9"; // "Ã©té" in ISO-8859-1
+        });
+        FsmtpTest::assertSame('Ã©té', $seen['body']['Content']['Subject'] ?? null, 'subject');
+    });
+    FsmtpTest::case('Elastic Email: a sender name from the email, and attachment names, are read in the email charset', function () use ($send) {
+        $seen = $send(['sender_name' => 'Settings Name', 'force_from_name' => 'no'], function ($m) {
+            $m->CharSet = 'ISO-8859-1';
+            $m->FromName = "Caf\xE9 Bar";
+            $m->addStringAttachment('x', "caf\xE9.txt");
+        });
+        FsmtpTest::assertSame('Café Bar <sender@example.test>', $seen['body']['Content']['From'] ?? null, 'email sender name converted');
+        FsmtpTest::assertSame('café.txt', $seen['body']['Content']['Attachments'][0]['Name'] ?? null, 'attachment name converted');
     });
 };
