@@ -2,12 +2,19 @@
     <div>
         <h2 class="fs_config_title">{{ $t('toSend API Settings') }}</h2>
 
-        <div v-if="is_new" class="tosend_signup_hint" style="padding: 10px 14px; margin-bottom: 15px; background: var(--fsm-accent-wash); border: 1px solid var(--fsm-border); border-radius: 4px; font-size: 13px; line-height: 1.55; color: var(--fsm-text);">
-            {{ $t("Don't have a toSend account yet?") }}
-            <a target="_blank" rel="noopener" href="https://tosend.com/?fluent-smtp=connect" style="font-weight: 600;">
-                {{ $t('Create one free') }}
-            </a>
-            — {{ $t('includes 10,000 emails/month at no cost, then $3 per 10,000 after that. No credit card required to start.') }}
+        <!--
+            Shown while no key is entered (a new connection, or one being set up), and
+            gone once toSend is connected. Keep the facts in step with tosend.com/pricing:
+            a 30-day trial, then a monthly plan; there is no free tier.
+        -->
+        <div v-if="showIntro" class="tosend_signup_hint">
+            <img class="tosend_signup_mark" :src="appVars.images_url + 'tosend-mark.svg'" alt=""/>
+            <div>
+                <p>{{ $t("toSend sends your site's transactional and opt-in marketing email. Try it free for 30 days with 5,000 emails, no card needed. After that it's $5 a month with 12,500 emails included.") }}</p>
+                <el-button tag="a" target="_blank" rel="noopener" :href="signupUrl">
+                    {{ $t('Get started with toSend') }} &rarr;
+                </el-button>
+            </div>
         </div>
 
         <el-alert type="info" :closable="false" style="margin-bottom: 15px;">
@@ -129,6 +136,12 @@ export default {
         }
     },
     computed: {
+        showIntro() {
+            return this.connection.key_store !== 'wp_config' && !this.connection.api_key;
+        },
+        signupUrl() {
+            return 'https://dash.tosend.com/register?utm_source=fluentsmtp&utm_medium=plugin&utm_campaign=connection-form';
+        },
         additional_senders() {
             return Array.isArray(this.connection.additional_senders) ? this.connection.additional_senders : [];
         }
@@ -170,3 +183,30 @@ export default {
     }
 };
 </script>
+
+<style lang="scss">
+.tosend_signup_hint {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    margin-bottom: 16px;
+    padding: 14px 16px;
+    background: var(--fsm-surface-sunk);
+    border: 1px solid var(--fsm-border);
+    border-radius: 8px;
+
+    p {
+        margin: 0 0 10px;
+        font-size: 13px;
+        line-height: 1.6;
+        color: var(--fsm-text);
+    }
+}
+
+.tosend_signup_mark {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    margin-top: 2px;
+}
+</style>

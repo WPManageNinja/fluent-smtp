@@ -579,6 +579,123 @@ span.fss_header_action_right {
     border-color: var(--fsm-accent);
     box-shadow: -1px 0 0 0 var(--fsm-accent);
   }
+
+  /*
+   * The recommended provider (see _ConnectionSelector). On the first-run screen it
+   * gets one card above the grid; elsewhere a small badge on its tile. The badge
+   * uses toSend's own soft plum, the only place that colour appears on the screen.
+   */
+  .fss_picker_label {
+    margin: 0 0 10px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--fsm-text-light);
+  }
+
+  .fss_recommended_card {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    width: 100%;
+    margin: 0 0 26px;
+    padding: 14px 20px 14px 14px;
+    text-align: left;
+    font: inherit;
+    color: inherit;
+    background: var(--fsm-surface);
+    border: 1px solid var(--fsm-border-strong);
+    border-radius: 8px;
+    cursor: pointer;
+
+    &:hover, &:focus-visible, &.is_active {
+      border-color: var(--fsm-accent);
+    }
+
+    &.is_active {
+      background: var(--fsm-accent-wash);
+    }
+  }
+
+  .fss_recommended_logo {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 150px;
+    height: 70px;
+    padding-right: 16px;
+    border-right: 1px solid var(--fsm-border);
+
+    img {
+      max-width: 100%;
+      max-height: 40px;
+    }
+  }
+
+  .fss_recommended_body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .fss_recommended_title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--fsm-heading);
+  }
+
+  .fss_recommended_text {
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--fsm-text-mid);
+  }
+
+  .fss_recommended_points {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+
+    span {
+      padding: 3px 8px;
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1.4;
+      border-radius: 999px;
+      background: var(--fsm-accent-wash);
+      color: var(--fsm-text-mid);
+    }
+  }
+
+  .fss_recommended_cta {
+    flex: none;
+    pointer-events: none;
+  }
+
+  .fss_connections .el-radio-button {
+    position: relative;
+  }
+
+  .fss_recommended_badge {
+    position: absolute;
+    top: -9px;
+    left: 50%;
+    z-index: 2;
+    transform: translateX(-50%);
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    border-radius: 999px;
+    border: 1px solid var(--fsm-surface);
+    background: #EDDAE5;
+    color: #4D2243;
+  }
 }
 
 .fsmtp_compact {

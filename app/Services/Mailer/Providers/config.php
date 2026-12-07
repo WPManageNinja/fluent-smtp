@@ -4,6 +4,44 @@ return [
     'connections' => [],
     'mappings'    => [],
     'providers'   => [
+        'tosend'      => [
+            'key'      => 'tosend',
+            'title'    => 'toSend',
+            'image'    => fluentMailAssetUrl('images/provider-tosend.svg'),
+            'provider' => 'tosend',
+            /*
+             * toSend is made by the FluentSMTP team. It is listed first; the first-run
+             * screen gives it its own row and the Add Connection grid a small
+             * "Recommended" badge. Keep these facts in step with tosend.com/pricing:
+             * a 30-day trial, not a free tier, and no deliverability claims.
+             */
+            'recommended'        => true,
+            'recommended_text'   => __('Transactional and opt-in marketing email for WordPress sites.', 'fluent-smtp'),
+            'recommended_points' => [
+                __('30-day free trial', 'fluent-smtp'),
+                __('5,000 emails, no card', 'fluent-smtp'),
+                __('$5/month after', 'fluent-smtp'),
+            ],
+            /*
+             * toSend and SES let one connection send as several From addresses, so the
+             * Connections list offers to manage them from the row. The flag is static
+             * because that list draws every row on load and must not call a provider's
+             * API to find out whether a button belongs there; whether the account has a
+             * verified domain to add senders on is still checked, but only once the
+             * manager is opened for one connection.
+             */
+            'supports_additional_senders' => true,
+            'options'  => [
+                'sender_name'       => '',
+                'sender_email'      => '',
+                'force_from_name'   => 'no',
+                'force_from_email'  => 'yes',
+                'api_key'           => '',
+                'key_store'         => 'db',
+                'additional_senders' => []
+            ],
+            'note'     => '<a href="https://fluentsmtp.com/docs/set-up-tosend-in-fluent-smtp/" target="_blank" rel="noopener">' . __('Read the documentation', 'fluent-smtp') . '</a>' . __(' for how to configure toSend with FluentSMTP.', 'fluent-smtp')
+        ],
         'smtp'        => [
             'key'      => 'smtp',
             'title'    => __('SMTP Server', 'fluent-smtp'),
@@ -27,31 +65,6 @@ return [
                 'key_store'        => 'db'
             ],
             'note'     => '<a href="https://fluentsmtp.com/docs/set-up-fluent-smtp-with-any-host-or-mailer/" target="_blank" rel="noopener">' . __('Read the documentation', 'fluent-smtp') . '</a>' . __(' for how to configure any SMTP with FluentSMTP.', 'fluent-smtp')
-        ],
-        'tosend'      => [
-            'key'      => 'tosend',
-            'title'    => 'toSend',
-            'image'    => fluentMailAssetUrl('images/provider-tosend.svg'),
-            'provider' => 'tosend',
-            /*
-             * toSend and SES let one connection send as several From addresses, so the
-             * Connections list offers to manage them from the row. The flag is static
-             * because that list draws every row on load and must not call a provider's
-             * API to find out whether a button belongs there; whether the account has a
-             * verified domain to add senders on is still checked, but only once the
-             * manager is opened for one connection.
-             */
-            'supports_additional_senders' => true,
-            'options'  => [
-                'sender_name'       => '',
-                'sender_email'      => '',
-                'force_from_name'   => 'no',
-                'force_from_email'  => 'yes',
-                'api_key'           => '',
-                'key_store'         => 'db',
-                'additional_senders' => []
-            ],
-            'note'     => '<a href="https://fluentsmtp.com/docs/set-up-tosend-in-fluent-smtp/" target="_blank" rel="noopener">' . __('Read the documentation', 'fluent-smtp') . '</a>' . __(' for how to configure toSend with FluentSMTP.', 'fluent-smtp')
         ],
         'ses'         => [
             'key'      => 'ses',

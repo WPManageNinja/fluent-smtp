@@ -13,7 +13,9 @@
             -->
             <div v-if="pickerOpen" class="fss_config_section">
                 <h2 class="fs_config_title">{{ $t('Email Service') }}</h2>
+                <!-- `featured` on the first-run screen only: see _ConnectionSelector. -->
                 <connection-provider :providers="providers" :connection="connection"
+                                     :featured="!!is_new"
                                      @picked="picker_open = false"/>
                 <p v-if="!connection.provider" class="fsm_form_hint">
                     {{ $t('save_connection_error_1') }}
