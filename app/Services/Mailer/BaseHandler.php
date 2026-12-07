@@ -35,6 +35,7 @@ class BaseHandler
     protected $response = null;
 
     protected $existing_row_id = null;
+    protected $fallbackLogContext = [];
 
     protected $is_fallback_attempt = false;
 
@@ -889,70 +890,79 @@ class BaseHandler
             'extra'    => $this->extraForLog()
         ];
 
-        if($this->existing_row_id) {
-            $row = (new Logger())->find($this->existing_row_id);
-            if($row) {
-                $row['response'] = (array) $row['response'];
-                if($status) {
-                    $row['response']['fallback'] = __('Sent using fallback connection ', 'fluent-smtp') . $this->attributes['from'];
-                    $row['response']['fallback_response'] = $response;
-                } else {
-                    $row['response']['fallback'] = __('Tried to send using fallback but failed. ', 'fluent-smtp') . $this->attributes['from'];
-                    $row['response']['fallback_response'] = $response;
-                }
+        $logger = new Logger();
+        if ($this->existing_row_id !== null) {
+            $row = $this->existing_row_id ? $logger->find($this->existing_row_id) : [];
+            $diagnostic = (array) ($this->fallbackLogContext['response'] ?? $row['response'] ?? []);
+            $diagnostic['fallback'] = ($status
+                ? __('Sent using fallback connection ', 'fluent-smtp')
+                : __('Tried to send using fallback but failed. ', 'fluent-smtp')) . $this->attributes['from'];
+            $diagnostic['fallback_response'] = $response;
+            $data['response'] = $this->serialize($diagnostic);
+            $data['retries'] = (int) ($row['retries'] ?? 0) + 1;
 
-                $data['response'] = $this->serialize( $row['response']);
-                $data['retries'] = $row['retries'] + 1;
-                $updated = (new Logger())->updateLog($data, ['id' => $row['id']]);
+            $storeBody = $this->fallbackLogContext['store_body'] ?? null;
+            $logId = $this->existing_row_id;
+            $updated = true;
+            if ($row) {
+                $storeBody = $storeBody !== false && empty($row['extra']['body_omitted']);
+                $stored = $storeBody ? $data : $logger->omitEmailBody($data);
+                $updated = $logger->updateLog($stored, ['id' => $row['id']]);
 
                 if ($updated === false) {
                     global $wpdb;
                     fluentMailDebugLog('Failed to update email log after the fallback attempt - ' . $wpdb->last_error);
-                    $fallbackNote = $row['response'];
+                    $fallbackNote = (array) ($row['response'] ?? []);
+                    $fallbackNote['fallback'] = $diagnostic['fallback'];
                     unset($fallbackNote['fallback_response']);
-                    $updated = (new Logger())->updateLog([
+                    $updated = $logger->updateLog([
                         'status'   => $data['status'],
                         'retries'  => $data['retries'],
-                        'response' => $this->serialize($fallbackNote)
+                        'response' => $storeBody ? $this->serialize($fallbackNote) : $logger->omitEmailBody(['response' => $fallbackNote])['response']
                     ], ['id' => $row['id']]);
                 }
 
                 if ($updated === false) {
                     fluentMailDebugLog('Failed to update email log status after the fallback attempt - ' . $wpdb->last_error);
                 }
-
-                if(!$status) {
-                    // A failed send must still alert when its log row could not be updated.
-                    do_action('fluentmail_email_sending_failed_no_fallback', $row['id'], $this, $updated === false ? self::withUnsavedLogNote($data) : $data);
-                }
+            } elseif (!$logId) {
+                $logId = $logger->add($data, $storeBody);
+                $updated = $logId > 0;
             }
-        } else {
+
+            if (!$status) {
+                // A failed send must still alert when its log row could not be updated.
+                do_action('fluentmail_email_sending_failed_no_fallback', $logId, $this, $updated === false ? self::withUnsavedLogNote($data) : $data);
+            }
+            return $status;
+        }
+
+        $storeBody = $logger->shouldStoreEmailBody($data);
+        try {
+            $logId = $this->insertLog($data, $storeBody);
+        } catch (\Throwable $e) {
+            if ($status || $this->is_fallback_attempt) {
+                throw $e;
+            }
+
+            fluentMailDebugLog('Failed to write email log - ' . $e->getMessage());
             try {
-                $logId = $this->insertLog($data);
-            } catch (\Throwable $e) {
-                if ($status || $this->is_fallback_attempt) {
-                    throw $e;
-                }
-
-                fluentMailDebugLog('Failed to write email log - ' . $e->getMessage());
-                try {
-                    $logId = $this->logFailedSendWithoutContent($response, $e->getMessage());
-                } catch (\Throwable $retryError) {
-                    fluentMailDebugLog('Failed to write email log without its content - ' . $retryError->getMessage());
-                    $logId = 0;
-                }
-            }
-
-            if(!$status) {
-                if ($this->is_fallback_attempt) {
-                    do_action('fluentmail_email_sending_failed_no_fallback', $logId, $this, $logId ? $data : self::withUnsavedLogNote($data));
-                } else {
-                    // We have to fire an action for this failed job
-                    $status = apply_filters('fluentmail_email_sending_failed', $status, $logId, $this, $data);
-                }
+                $logId = $this->logFailedSendWithoutContent($response, $e->getMessage(), $storeBody);
+            } catch (\Throwable $retryError) {
+                fluentMailDebugLog('Failed to write email log without its content - ' . $retryError->getMessage());
+                $logId = 0;
             }
         }
 
+        if (!$status) {
+            if ($this->is_fallback_attempt) {
+                do_action('fluentmail_email_sending_failed_no_fallback', $logId, $this, $logId ? $data : self::withUnsavedLogNote($data));
+            } else {
+                // Carry the live diagnostic and the storage decision separately from the stored record.
+                $context = ['store_body' => $storeBody, 'response' => $response];
+                $status = apply_filters('fluentmail_email_sending_failed', $status, $logId, $this, $data, $context);
+            }
+        }
         return $status;
     }
 
@@ -960,11 +970,12 @@ class BaseHandler
      * Insert a completed-send log and return its durable row ID.
      *
      * @param array $data
+     * @param bool|null $storeBody
      * @return int
      */
-    protected function insertLog($data)
+    protected function insertLog($data, $storeBody = null)
     {
-        $logId = (new Logger)->add($data);
+        $logId = (new Logger)->add($data, $storeBody);
 
         if ((int) $logId < 1) {
             throw new \RuntimeException('Failed to insert the email log.');
@@ -973,7 +984,7 @@ class BaseHandler
         return (int) $logId;
     }
 
-    protected function logFailedSendWithoutContent($response, $fallbackReason = '')
+    protected function logFailedSendWithoutContent($response, $fallbackReason = '', $storeBody = true)
     {
         global $wpdb;
 
@@ -985,6 +996,10 @@ class BaseHandler
         $extra['log_error'] = substr($reason, 0, 500);
 
         $errorMessage = is_array($response) && isset($response['message']) && is_scalar($response['message']) ? (string) $response['message'] : '';
+        $retryResponse = ['message' => self::storableText(substr($errorMessage, 0, 500))];
+        if (is_array($response) && isset($response['code']) && is_numeric($response['code'])) {
+            $retryResponse['code'] = (int) $response['code'];
+        }
 
         return (int) (new Logger)->add([
             'to'          => $this->serialize(self::storableText($this->attributes['to'])),
@@ -993,10 +1008,10 @@ class BaseHandler
             'body'        => '',
             'attachments' => $this->serialize([]),
             'status'      => 'failed',
-            'response'    => $this->serialize(['message' => self::storableText(substr($errorMessage, 0, 500))]),
+            'response'    => $this->serialize($retryResponse),
             'headers'     => $this->serialize([]),
             'extra'       => $this->serialize($extra)
-        ]);
+        ], $storeBody !== false);
     }
 
     /**
@@ -1045,7 +1060,7 @@ class BaseHandler
 
     protected function shouldBeLogged($status)
     {
-        if($this->existing_row_id) {
+        if ($this->existing_row_id) {
             return true;
         }
         if (defined('FLUENTMAIL_LOG_OFF') && FLUENTMAIL_LOG_OFF) {
@@ -1147,6 +1162,11 @@ class BaseHandler
     {
         $this->existing_row_id = $id;
         $this->is_fallback_attempt = true;
+    }
+
+    public function setFallbackLogContext(array $context)
+    {
+        $this->fallbackLogContext = $context;
     }
 
     public function addNewSenderEmail($connection, $email)

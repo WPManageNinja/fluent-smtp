@@ -16,7 +16,7 @@ class SchedulerHandler
     public function register()
     {
         add_action($this->dailyActionName, array($this, 'handleScheduledJobs'));
-        add_filter('fluentmail_email_sending_failed', array($this, 'maybeHandleFallbackConnection'), 10, 4);
+        add_filter('fluentmail_email_sending_failed', array($this, 'maybeHandleFallbackConnection'), 10, 5);
 
         add_action('fluentsmtp_renew_gmail_token', array($this, 'renewGmailToken'));
         add_action('fluentsmtp_renew_outlook_token', array($this, 'renewOutlookToken'));
@@ -195,7 +195,7 @@ class SchedulerHandler
         return untrailingslashit($url);
     }
 
-    public function maybeHandleFallbackConnection($status, $logId, $handler, $data = [])
+    public function maybeHandleFallbackConnection($status, $logId, $handler, $data = [], $context = [])
     {
         if (defined('FLUENTMAIL_EMAIL_TESTING')) {
             return false;
@@ -225,7 +225,7 @@ class SchedulerHandler
 
         // Trap the fluentSMTPMail mailer here
         $phpMailer = new \FluentMail\App\Services\Mailer\FluentPHPMailer($phpMailer);
-        $sent = $phpMailer->sendViaFallback($logId);
+        $sent = $phpMailer->sendViaFallback($logId, $context);
 
         if ($sent) {
             // The mail went out, so the usual failure alert never fires and the
