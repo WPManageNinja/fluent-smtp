@@ -1034,7 +1034,7 @@ return function () {
         add_filter('fluentmail_log_email_body', $veto, 10, 2);
         try {
             $subject = 'omitted retry ' . FsmtpTest::uniq();
-            $result = (new FsmtpSuiteLogWriteHandler($subject))->processResponse(['message' => 'secret provider text'], false);
+            $result = (new FsmtpSuiteLogWriteHandler($subject))->processResponse(['code' => 401, 'message' => 'secret provider text'], false);
         } finally {
             remove_filter('fluentmail_log_email_body', $veto, 10);
         }
@@ -1046,6 +1046,7 @@ return function () {
         FsmtpTest::assert(!empty($extra['body_omitted']), 'the retry row keeps the omission decision');
         FsmtpTest::assert(!isset($extra['log_error']) && !isset($extra['body_not_logged']), 'the retry row stores no extra beyond the omitted fields');
         FsmtpTest::assert(is_array($response) && !isset($response['message']), 'the retry row stores no provider text');
+        FsmtpTest::assertSame(401, is_array($response) && isset($response['code']) ? $response['code'] : null, 'the retry row keeps the numeric provider code');
         FsmtpTest::assertSame([(int) $row['id']], array_map('intval', $seen), 'the failure hook received the retry row id');
     });
 

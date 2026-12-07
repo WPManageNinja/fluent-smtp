@@ -996,6 +996,10 @@ class BaseHandler
         $extra['log_error'] = substr($reason, 0, 500);
 
         $errorMessage = is_array($response) && isset($response['message']) && is_scalar($response['message']) ? (string) $response['message'] : '';
+        $retryResponse = ['message' => self::storableText(substr($errorMessage, 0, 500))];
+        if (is_array($response) && isset($response['code']) && is_numeric($response['code'])) {
+            $retryResponse['code'] = (int) $response['code'];
+        }
 
         return (int) (new Logger)->add([
             'to'          => $this->serialize(self::storableText($this->attributes['to'])),
@@ -1004,7 +1008,7 @@ class BaseHandler
             'body'        => '',
             'attachments' => $this->serialize([]),
             'status'      => 'failed',
-            'response'    => $this->serialize(['message' => self::storableText(substr($errorMessage, 0, 500))]),
+            'response'    => $this->serialize($retryResponse),
             'headers'     => $this->serialize([]),
             'extra'       => $this->serialize($extra)
         ], $storeBody !== false);
