@@ -58,7 +58,15 @@
                     From Email has to be on the domain they verify there. Done with CSS
                     `order` so the markup, and every other screen, stays as it was.
                 -->
-                <div class="fss_wizard_sections" :class="{ provider_first: is_new }">
+                <!--
+                    A new connection to a provider with a help sidebar (toSend) is laid out
+                    as one card - the provider's section, then the sender - with the help
+                    beside it. Every other provider, and an existing connection, keeps the
+                    layout it had.
+                -->
+                <div class="fss_wizard_layout" :class="{ has_sidebar: hasSidebar }">
+                <div class="fss_wizard_main">
+                <div class="fss_wizard_sections" :class="{ provider_first: is_new || hasSidebar, merged: hasSidebar }">
 
                 <div class="fss_config_section">
                     <h2 class="fs_config_title">{{ $t('Sender Settings') }}</h2>
@@ -160,6 +168,11 @@
                 <el-button v-loading="saving" @click="saveConnectionSettings()" type="primary">
                     {{ $t('Save Connection Settings') }}
                 </el-button>
+                </div>
+                <aside v-if="hasSidebar" class="fss_wizard_sidebar">
+                    <component :is="sidebarComponent" :connection="connection"/>
+                </aside>
+                </div>
             </template>
             <p v-if="saving">{{ $t('Checking these settings...') }}</p>
             <!--
@@ -194,6 +207,7 @@ import Error from '@/Pieces/Error';
 import each from 'lodash/each';
 import ConnectionProvider from './Partials/_ConnectionSelector';
 import Tosend from "./Partials/Providers/Tosend.vue";
+import TosendSidebar from "./Partials/Providers/TosendSidebar.vue";
 import cloudflare from './Partials/Providers/Cloudflare';
 
 export default {
@@ -214,6 +228,7 @@ export default {
         smtp2go,
         Error,
         ConnectionProvider,
+        tosend_sidebar: TosendSidebar,
         Tosend,
         cloudflare
     },
@@ -228,6 +243,13 @@ export default {
         }
     },
     computed: {
+        // A provider registers a help sidebar as `<provider>_sidebar`; shown on new connections only.
+        sidebarComponent() {
+            return this.connection.provider ? this.connection.provider + '_sidebar' : '';
+        },
+        hasSidebar() {
+            return !this.connection_key && !!this.sidebarComponent && !!this.$options.components[this.sidebarComponent];
+        },
         /* Open on purpose, or open because there is nothing to show instead. */
         pickerOpen() {
             return this.picker_open || !this.connection.provider;
