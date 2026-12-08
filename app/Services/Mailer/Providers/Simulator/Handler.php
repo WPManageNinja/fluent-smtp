@@ -2,41 +2,57 @@
 
 namespace FluentMail\App\Services\Mailer\Providers\Simulator;
 
-use FluentMail\App\Models\Logger;
 use FluentMail\App\Services\Mailer\BaseHandler;
 
 class Handler extends BaseHandler
 {
+    protected $logFallback = false;
+
+    /*
+     * A simulated email is logged exactly as a real send would log it, through
+     * the same preSend() and writeLog() path, so that resending it from the log
+     * once simulation is turned off delivers the message that was asked for:
+     * the From name, Cc, Bcc, Reply-To and custom headers included.
+     */
     public function send()
     {
-        if($this->shouldBeLogged(true)) {
-            $atts = $this->setAttributes();
+        $this->preSend();
 
-            $customHeaders = $atts['custom_headers'];
-            $headers = $atts['headers'];
-            foreach ($customHeaders as $customHeader) {
-                $headers[$customHeader['key']] = $customHeader['value'];
-            }
-
-            $headers = $this->phpMailer->getCustomHeaders();
-            $headers['content-type'] = $this->phpMailer->ContentType;
-
-            $logData = [
-                'to' => maybe_serialize($this->setRecipientsArray($this->phpMailer->getToAddresses())),
-                'from' => maybe_serialize($this->phpMailer->From),
-                'subject' => $this->phpMailer->Subject,
-                'body' => $this->phpMailer->Body,
-                'attachments' => maybe_serialize($this->phpMailer->getAttachments()),
-                'status'   => 'sent',
-                'response' => maybe_serialize(['status' => __('Sending was simulated. No email was actually sent.', 'fluent-smtp')]),
-                'headers'  => maybe_serialize($headers),
-                'extra'    => maybe_serialize(['provider' => 'Simulator'])
-            ];
-
-            (new Logger)->add($logData);
+        /*
+         * A fallback hands over the failed primary's row. The Simulator has
+         * always logged a row of its own for it, whatever the log setting,
+         * rather than updating that one; keep doing so.
+         */
+        if ($this->existing_row_id) {
+            $this->existing_row_id = null;
+            $this->logFallback = true;
         }
 
-        return true;
+        return $this->processResponse([
+            'status' => __('Sending was simulated. No email was actually sent.', 'fluent-smtp')
+        ], true);
+    }
+
+    protected function shouldBeLogged($status)
+    {
+        return $this->logFallback || parent::shouldBeLogged($status);
+    }
+
+    /*
+     * The Simulator has no connection settings, so there is no sender to force:
+     * log the From address the message was given.
+     */
+    protected function getSenderEmail()
+    {
+        return $this->phpMailer->From;
+    }
+
+    protected function getExtraParams()
+    {
+        $extra = parent::getExtraParams();
+        $extra['provider'] = 'Simulator';
+
+        return $extra;
     }
 
     protected function postSend()

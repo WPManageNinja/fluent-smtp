@@ -472,13 +472,16 @@ if (!function_exists('fluentMailSend')) {
                     switch (strtolower($name)) {
                         // Mainly for legacy -- process a "From:" header if it's there.
                         case 'from':
-                            $bracket_pos = strpos($content, '<');
+                            // The address is in the last <...>, so a name such as "Sales <West>" stays the name.
+                            $bracket_pos = strrpos($content, '<');
                             if (false !== $bracket_pos) {
                                 // Text before the bracketed email is the "From" name.
                                 if ($bracket_pos > 0) {
-                                    $from_name = substr($content, 0, $bracket_pos);
-                                    $from_name = str_replace('"', '', $from_name);
-                                    $from_name = trim($from_name);
+                                    $from_name = trim(substr($content, 0, $bracket_pos));
+                                    // A quoted name ("Doe, John") loses its quotes; quotes inside a name are kept.
+                                    if (strlen($from_name) > 1 && $from_name[0] === '"' && substr($from_name, -1) === '"') {
+                                        $from_name = preg_replace('/\\\\(.)/s', '$1', substr($from_name, 1, -1));
+                                    }
                                 }
 
                                 $from_email = substr($content, $bracket_pos + 1);
