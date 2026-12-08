@@ -711,7 +711,8 @@ class Logger extends Model
                 $value = array_filter($value);
                 foreach ($value as $v) {
                     if (is_array($v) && isset($v['email'])) {
-                        $v = $v['email'];
+                        // Keep the display name; formatAddress() quotes one that holds a comma.
+                        $v = BaseHandler::formatAddress($v['email'], isset($v['name']) ? $v['name'] : '');
                     }
                     $values[] = $v;
                 }
