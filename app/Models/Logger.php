@@ -711,8 +711,16 @@ class Logger extends Model
                 $value = array_filter($value);
                 foreach ($value as $v) {
                     if (is_array($v) && isset($v['email'])) {
-                        // Keep the display name; formatAddress() quotes one that holds a comma.
-                        $v = BaseHandler::formatAddress($v['email'], isset($v['name']) ? $v['name'] : '');
+                        /*
+                         * Keep the display name. A logged name is the raw value, so one
+                         * with a comma is always quoted and escaped, even one that
+                         * already starts and ends with quotes; wp_mail() unquotes it.
+                         */
+                        $name = isset($v['name']) ? (string) $v['name'] : '';
+                        if (strpos($name, ',') !== false) {
+                            $name = '"' . addcslashes($name, '"\\') . '"';
+                        }
+                        $v = $name === '' ? $v['email'] : $name . ' <' . $v['email'] . '>';
                     }
                     $values[] = $v;
                 }

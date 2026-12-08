@@ -85,6 +85,24 @@ return function () {
         FsmtpTest::assertSame([['reply@example.test', 'Support <Team>, EU']], $seen['reply-to'], 'Reply-To');
     });
 
+    FsmtpTest::case('a display name with literal quotes, backslashes and a comma round-trips unchanged', function () use ($resend) {
+        $seen = $resend([
+            'cc'       => [
+                ['email' => 'smith@example.test', 'name' => '"Smith, Jr."'],
+                ['email' => 'quoted@example.test', 'name' => '"Quoted"'],
+                ['email' => 'slash@example.test', 'name' => 'Back\\slash, Co'],
+            ],
+            'reply-to' => [['email' => 'reply@example.test', 'name' => 'She said "hi", then left']],
+        ]);
+
+        FsmtpTest::assertSame([
+            ['smith@example.test', '"Smith, Jr."'],
+            ['quoted@example.test', '"Quoted"'],
+            ['slash@example.test', 'Back\\slash, Co'],
+        ], $seen['cc'], 'Cc');
+        FsmtpTest::assertSame([['reply@example.test', 'She said "hi", then left']], $seen['reply-to'], 'Reply-To');
+    });
+
     FsmtpTest::case('addresses logged without a display name resend as bare addresses', function () use ($resend) {
         $seen = $resend([
             'cc'       => [['email' => 'carol@example.test'], ['email' => 'dan@example.test', 'name' => '']],
