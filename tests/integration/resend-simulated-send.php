@@ -141,6 +141,18 @@ return function () {
         FsmtpTest::assertSame('Sales <West>', $seen['from-name'], 'From name');
     });
 
+    FsmtpTest::case('a From name with literal quotes, commas or backslashes round-trips unchanged on resend', function () use ($simulate, $resend) {
+        FsmtpTest::assertMailSimulationActive();
+
+        foreach (['"Quoted"', '"Smith, Jr."', 'Doe, John', 'Back\\slash', 'She said "hi"'] as $name) {
+            $table = FsmtpFactory::emailLogTable();
+            $seen = $resend($table, $simulate($table, $name)['id']);
+
+            FsmtpTest::assertSame('sender@example.test', $seen['from'], $name . ': From');
+            FsmtpTest::assertSame($name, $seen['from-name'], $name . ': From name');
+        }
+    });
+
     FsmtpTest::case('the subject is logged and resent as sent, angle brackets and ampersands included', function () use ($simulate, $resend) {
         FsmtpTest::assertMailSimulationActive();
 
