@@ -432,7 +432,8 @@ class NotificationHelper
                         ],
                         [
                             'type' => "mrkdwn",
-                            'text' => '*' . __('Email Subject:', 'fluent-smtp') . "*\n " . Arr::get($logData, 'subject')
+                            // Slack reads <...> as a link and & as an entity; escape them so the subject shows as text.
+                            'text' => '*' . __('Email Subject:', 'fluent-smtp') . "*\n " . htmlspecialchars((string) Arr::get($logData, 'subject'), ENT_NOQUOTES, 'UTF-8', false)
                         ]
                     ]
                 ],

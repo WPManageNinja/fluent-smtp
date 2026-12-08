@@ -880,7 +880,8 @@ class BaseHandler
         $data = [
             'to' => $this->serialize($this->attributes['to']),
             'from' => $this->attributes['from'],
-            'subject' => sanitize_text_field($this->attributes['subject']),
+            // Stored as sent, so a resend uses the same subject; every place that shows it escapes it.
+            'subject' => wp_check_invalid_utf8((string) $this->attributes['subject'], true),
             'body' => $this->attributes['message'],
             'attachments' => $this->serialize(self::attachmentsForLog($this->attributes['attachments'])),
             'status'   => $status ? 'sent' : 'failed',
