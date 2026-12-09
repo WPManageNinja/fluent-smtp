@@ -163,6 +163,11 @@ Defined in `boot.php`:
 2. Import and register in parent component or routes
 3. Run `pnpm run dev` to watch changes
 
+## Code Comments
+- Do not add inline comments that restate what the code does or describe the edit history (e.g., "updated", "fixed", "now uses").
+- Only add a comment when explaining a non-obvious *why* or a constraint that isn't clear from the code, types, or tests.
+- Remove unused or leftover comments in lines you touch.
+
 ## Testing
 
 Currently no automated test suite. PHPStan configured at level 0 for static analysis.
