@@ -75,14 +75,18 @@ class Handler extends BaseHandler
         }
 
         if (!empty($this->getParam('attachments'))) {
-            if ($attachments = $this->getAttachments()) {
-                $body['content']['attachments'] = $attachments;
+            $parts = $this->attachmentParts(isset($body['content']['html']) ? (string) $body['content']['html'] : '');
+
+            if ($parts['attachments']) {
+                $body['content']['attachments'] = $parts['attachments'];
             }
 
-            // SparkPost puts an inline image's name in its Content-ID header,
-            // so embedded images go in inline_images under their cid.
-            if ($inlineImages = $this->attachmentRows(true)) {
-                $body['content']['inline_images'] = $inlineImages;
+            if ($parts['inline_images']) {
+                $body['content']['inline_images'] = $parts['inline_images'];
+            }
+
+            if (isset($body['content']['html'])) {
+                $body['content']['html'] = $parts['html'];
             }
         }
 
@@ -207,33 +211,27 @@ class Handler extends BaseHandler
     }
 
     /**
-     * The normal attachments; embedded images are sent separately (attachmentRows(true)).
+     * The normal attachments and the embedded images, and the HTML to send.
      *
-     * @return array
+     * SparkPost puts an inline image's name in its Content-ID header and uses it as
+     * the part's file name, so an image under the cid "abc@example.com" goes out
+     * named like a program and Gmail refuses the email. Such an image gets a name
+     * like inline-1.png and the HTML is pointed at it, as on Mailgun and SMTP2GO; one
+     * that cannot be renamed goes as a normal attachment under its real name.
+     *
+     * @param string $html The HTML being sent, '' for a plain-text email.
+     * @return array ['attachments' => array, 'inline_images' => array, 'html' => string]
      */
-    protected function getAttachments()
+    protected function attachmentParts($html)
     {
-        return $this->attachmentRows(false);
-    }
-
-    /**
-     * @param bool $inline True for the embedded images, false for normal attachments.
-     * @return array
-     */
-    protected function attachmentRows($inline)
-    {
-        $data = [];
+        $parts = ['attachments' => [], 'inline_images' => [], 'html' => $html];
 
         $attachments = $this->getParam('attachments');
         $contentIds = self::inlineContentIds($attachments);
+        $inlineNames = self::inlineNamesForUnsafeCids($attachments, $html);
+        $sentNames = [];
 
         foreach ($attachments as $key => $attachment) {
-            $contentId = $contentIds[$key];
-
-            if (($contentId !== '') !== $inline) {
-                continue;
-            }
-
             try {
                 $file = self::attachmentContent($attachment);
             } catch (\Exception $e) {
@@ -241,15 +239,33 @@ class Handler extends BaseHandler
                 continue;
             }
 
+            $contentId = $contentIds[$key];
+            $name = self::attachmentName($attachment);
+            $inline = $contentId !== '';
+
+            if (isset($inlineNames[$key])) {
+                $name = $inlineNames[$key]['name'];
+            } elseif ($inline && self::isImageAttachment($attachment, $name) && !self::canNameByCid($contentId, $attachment, $name)) {
+                $inline = false;
+            } elseif ($inline) {
+                $name = $contentId;
+            }
+
+            $sentNames[] = $name;
+
             // SparkPost's attachment object is name, type and data (all required).
-            $data[] = [
-                'name' => $inline ? $contentId : self::attachmentName($attachment),
+            $parts[$inline ? 'inline_images' : 'attachments'][] = [
+                'name' => $name,
                 'type' => self::attachmentType($attachment),
                 'data' => base64_encode($file)
             ];
         }
 
-        return $data;
+        if ($inlineNames) {
+            $parts['html'] = self::pointHtmlAtInlineNames($html, $inlineNames, $sentNames);
+        }
+
+        return $parts;
     }
 
     protected function getCustomEmailHeaders()
