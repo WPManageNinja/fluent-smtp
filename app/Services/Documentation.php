@@ -65,7 +65,8 @@ class Documentation
             'smtp2go'     => 'https://fluentsmtp.com/docs/configure-smtp2go-in-fluentsmtp-to-send-emails/',
             'gmail'       => 'https://fluentsmtp.com/docs/connect-gmail-or-google-workspace-emails-with-fluentsmtp/',
             'outlook'     => 'https://fluentsmtp.com/docs/configure-fluentsmtp-with-microsoft-outlook-office/',
-            'cloudflare'  => 'https://fluentsmtp.com/docs/configure-cloudflare-email-in-fluent-smtp/'
+            'cloudflare'  => 'https://fluentsmtp.com/docs/configure-cloudflare-email-in-fluent-smtp/',
+            'sequenzy'    => 'https://docs.sequenzy.com/api-reference/transactional/send'
         ];
     }
 
