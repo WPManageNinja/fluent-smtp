@@ -451,6 +451,28 @@ return [
                 'key_store'       => 'db'
             ]
         ],
+        'sequenzy'    => [
+            'key'      => 'sequenzy',
+            'title'    => __('Sequenzy', 'fluent-smtp'),
+            'image'    => fluentMailAssetUrl('images/provider-sequenzy.svg'),
+            'help'     => [
+                'title' => esc_html__('Get your API key', 'fluent-smtp'),
+                'doc'   => 'https://docs.sequenzy.com/api-reference/transactional/send',
+                'steps' => [
+                    esc_html__('Verify your sending domain in Sequenzy under Settings → Sending Domains.', 'fluent-smtp'),
+                    sprintf(esc_html__('Open %s and create an API key with transactional send permission.', 'fluent-smtp'), '<a href="https://app.sequenzy.com/settings/api-keys" target="_blank" rel="noopener">' . esc_html__('Sequenzy API Keys', 'fluent-smtp') . '</a>'),
+                    esc_html__('Paste the API key here and save the connection.', 'fluent-smtp'),
+                ]
+            ],
+            'provider' => 'Sequenzy',
+            'options'  => [
+                'sender_name'     => '',
+                'sender_email'    => '',
+                'force_from_name' => 'no',
+                'api_key'         => '',
+                'key_store'       => 'db'
+            ]
+        ],
         'default'     => [
             'key'      => 'default',
             'title'    => __('PHP mail()', 'fluent-smtp'),
