@@ -98,6 +98,8 @@ return function () {
             'wp_mail_smtp_mail_key' => base64_encode($key),
         ]);
 
+        FsmtpTest::assertSame('Import data from your current plugin (WP Mail SMTP)', $offer['title'], 'title');
+        FsmtpTest::assertSame('Import From WP Mail SMTP', $offer['button_text'], 'button');
         FsmtpTest::assertSame('O\'Brien "Co"', $field($offer, 'sender_name'), 'From name');
         FsmtpTest::assertSame('dom\\user', $field($offer, 'username'), 'username');
         FsmtpTest::assertSame('Fo\\rm "pa\'ss', $field($offer, 'password'), 'password');
@@ -126,6 +128,18 @@ return function () {
         );
     });
 
+    FsmtpTest::case('WP Mail SMTP: PHP mail is offered with the sender settings only', function () use ($offerWith, $mail) {
+        $offer = $offerWith(['wp_mail_smtp' => ['mail' => ['mailer' => 'mail'] + $mail]]);
+        $settings = is_array($offer) ? $offer['settings'] : [];
+        ksort($settings);
+
+        FsmtpTest::assertSame(
+            ['force_from_email' => 'no', 'force_from_name' => 'no', 'provider' => 'default', 'return_path' => 'no', 'sender_email' => 'sender@example.test', 'sender_name' => 'Probe Sender'],
+            $settings,
+            'settings'
+        );
+    });
+
     FsmtpTest::case('Easy WP SMTP 2: Mailgun without a stored region imports as the US region', function () use ($field, $offerWith, $mail) {
         $offer = $offerWith(['easy_wp_smtp' => ['mail' => ['mailer' => 'mailgun'] + $mail, 'mailgun' => ['api_key' => 'key-probe-0000', 'domain' => 'mg.example.test']]]);
 
@@ -148,6 +162,8 @@ return function () {
         $yes = $offerWith(['swpsmtp_options' => $legacy]);
         FsmtpTest::assertSame('yes', $field($yes, 'auth'), 'authentication on');
         FsmtpTest::assertSame('legacy-pass', $field($yes, 'password'), 'password');
+        FsmtpTest::assertSame('Import data from your current plugin (Easy WP SMTP)', $yes['title'], 'title');
+        FsmtpTest::assertSame('Import From Easy WP SMTP', $yes['button_text'], 'button');
 
         $noAuth = $legacy;
         $noAuth['smtp_settings']['autentication'] = 'no';
@@ -310,6 +326,7 @@ return function () {
                 foreach ($case[1] as $name => $expected) {
                     FsmtpTest::assertSame($expected, $field($offer, $name), $mailer . ' ' . $name);
                 }
+                FsmtpTest::assertSame($mailer === 'amazonses', array_key_exists('force_from_email', $offer['settings']), $mailer . ' is offered Force From Email only where FluentSMTP has it');
             }
         });
 

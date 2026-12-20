@@ -121,57 +121,58 @@ class Converter
                 $password = wp_unslash($this->wpMailPassDecode($storedPassword, $source));
             }
 
-            $localSettings = [
+            return $this->offer($source, $commonSettings, 'smtp', [
                 'host'       => $this->sourceValue($source, $stored, 'smtp', 'host'),
                 'port'       => $this->sourceValue($source, $stored, 'smtp', 'port'),
                 'auth'       => $auth,
                 'username'   => $this->sourceValue($source, $stored, 'smtp', 'user'),
                 'password'   => (string) $password,
                 'auto_tls'   => $this->sourceValue($source, $stored, 'smtp', 'autotls') == 1 ? 'yes' : 'no',
-                'encryption' => $this->sourceValue($source, $stored, 'smtp', 'encryption', 'none'),
-                'key_store'  => 'db',
-                'provider'   => 'smtp'
-            ];
+                'encryption' => $this->sourceValue($source, $stored, 'smtp', 'encryption', 'none')
+            ]);
+        }
 
-            $commonSettings = wp_parse_args($commonSettings, $localSettings);
-        } else if ($mailer == 'mailgun') {
-            $localSettings = [
+        if ($mailer == 'mailgun') {
+            return $this->offer($source, $commonSettings, 'mailgun', [
                 'api_key'     => $this->sourceValue($source, $stored, 'mailgun', 'api_key'),
                 'domain_name' => $this->sourceValue($source, $stored, 'mailgun', 'domain'),
-                'key_store'   => 'db',
-                'region'      => strtolower($this->sourceValue($source, $stored, 'mailgun', 'region') ?: 'US'),
-                'provider'    => 'mailgun'
-            ];
-            $commonSettings = wp_parse_args($commonSettings, $localSettings);
-            unset($commonSettings['force_from_email']);
-        } else if ($mailer == 'sendinblue' || $mailer == 'sendgrid' || $mailer == 'pepipostapi' || $mailer == 'smtp2go') {
-            $localSettings = [
-                'api_key'   => $this->sourceValue($source, $stored, $mailer, 'api_key'),
-                'key_store' => 'db',
-                'provider'  => ($mailer == 'pepipostapi') ? 'pepipost' : $mailer
-            ];
-            $commonSettings = wp_parse_args($commonSettings, $localSettings);
-            unset($commonSettings['force_from_email']);
-        } else if ($mailer == 'amazonses') {
-            $localSettings = [
+                'region'      => strtolower($this->sourceValue($source, $stored, 'mailgun', 'region') ?: 'US')
+            ]);
+        }
+
+        if ($mailer == 'sendinblue' || $mailer == 'sendgrid' || $mailer == 'pepipostapi' || $mailer == 'smtp2go') {
+            return $this->offer($source, $commonSettings, ($mailer == 'pepipostapi') ? 'pepipost' : $mailer, [
+                'api_key' => $this->sourceValue($source, $stored, $mailer, 'api_key')
+            ]);
+        }
+
+        if ($mailer == 'amazonses') {
+            return $this->offer($source, $commonSettings, 'ses', [
                 'access_key' => $this->sourceValue($source, $stored, 'amazonses', 'client_id'),
                 'secret_key' => $this->sourceValue($source, $stored, 'amazonses', 'client_secret'),
-                'region'     => $this->sourceValue($source, $stored, 'amazonses', 'region'),
-                'key_store'  => 'db',
-                'provider'   => 'ses'
-            ];
+                'region'     => $this->sourceValue($source, $stored, 'amazonses', 'region')
+            ]);
+        }
 
-            $commonSettings = wp_parse_args($commonSettings, $localSettings);
-        } else if ($mailer == 'mail') {
-            $commonSettings['provider'] = 'default';
-        } else {
-            return false;
+        if ($mailer == 'mail') {
+            return $this->offer($source, $commonSettings, 'default');
+        }
+
+        return false;
+    }
+
+    private function offer($source, $sender, $provider, $settings = [])
+    {
+        $settings = array_merge($settings, $provider == 'default' ? [] : ['key_store' => 'db'], ['provider' => $provider], $sender);
+
+        if (!in_array($provider, ['smtp', 'ses', 'default'], true)) {
+            unset($settings['force_from_email']);
         }
 
         return [
             'title'       => $source['title'],
             'subtitle'    => __('We have detected other SMTP plugin\'s settings available on your site. Click bellow to pre-populate the values', 'fluent-smtp'),
-            'settings'    => $commonSettings,
+            'settings'    => $settings,
             'button_text' => $source['button_text']
         ];
     }
@@ -295,31 +296,28 @@ class Converter
 
         $auth = Arr::get($settings, 'smtp_settings.autentication') === 'yes' ? 'yes' : 'no';
 
-        $commonSettings = [
+        $source = [
+            'title'       => __('Import data from your current plugin (Easy WP SMTP)', 'fluent-smtp'),
+            'button_text' => __('Import From Easy WP SMTP', 'fluent-smtp')
+        ];
+
+        $sender = [
             'sender_name'      => Arr::get($settings, 'from_name_field'),
             'sender_email'     => Arr::get($settings, 'from_email_field'),
             'force_from_name'  => Arr::get($settings, 'force_from_name_replace') == 1 ? 'yes' : 'no',
             'force_from_email' => 'yes',
-            'return_path'      => 'yes',
-            'host'             => Arr::get($settings, 'smtp_settings.host'),
-            'port'             => Arr::get($settings, 'smtp_settings.port'),
-            'auth'             => $auth,
-            'username'         => Arr::get($settings, 'smtp_settings.username'),
-            'password'         => $this->decryptEasySMTPPass(Arr::get($settings, 'smtp_settings.password')),
-            'auto_tls'         => 'no',
-            'encryption'       => Arr::get($settings, 'smtp_settings.type_encryption'),
-            'key_store'        => 'db',
-            'provider'         => 'smtp'
+            'return_path'      => 'yes'
         ];
 
-        return [
-            'title'       => __('Import data from your current plugin (Easy WP SMTP)', 'fluent-smtp'),
-            'subtitle'    => __('We have detected other SMTP plugin\'s settings available on your site. Click bellow to pre-populate the values', 'fluent-smtp'),
-            'driver'      => 'smtp',
-            'settings'    => $commonSettings,
-            'button_text' => __('Import From Easy WP SMTP', 'fluent-smtp')
-        ];
-
+        return $this->offer($source, $sender, 'smtp', [
+            'host'       => Arr::get($settings, 'smtp_settings.host'),
+            'port'       => Arr::get($settings, 'smtp_settings.port'),
+            'auth'       => $auth,
+            'username'   => Arr::get($settings, 'smtp_settings.username'),
+            'password'   => $this->decryptEasySMTPPass(Arr::get($settings, 'smtp_settings.password')),
+            'auto_tls'   => 'no',
+            'encryption' => Arr::get($settings, 'smtp_settings.type_encryption')
+        ]) + ['driver' => 'smtp'];
     }
 
     private function decryptEasySMTPPass($temp_password)
