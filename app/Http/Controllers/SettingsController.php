@@ -68,6 +68,21 @@ class SettingsController extends Controller
             $data = wp_unslash($data);
 
             /*
+             * The dashboard sends this with an accepted import whose source plugin
+             * was set not to send. It makes that offer only while nothing is stored,
+             * so the request is refused once a connection is.
+             */
+            $simulate = Arr::get($data, 'simulate_emails') === 'yes';
+
+            if ($simulate && $settings->getConnections()) {
+                return $this->sendError([
+                    'simulate_emails' => [
+                        'refused' => __('Email Simulation is only switched on together with the first connection. Change it in Settings.', 'fluent-smtp')
+                    ]
+                ], 422);
+            }
+
+            /*
              * The credentials come back masked unless the admin typed over them, so
              * the stored ones are put back here - before ConnectionSaver::save() validates
              * and checks the connection, which both have to test the real key rather
@@ -103,8 +118,14 @@ class SettingsController extends Controller
 
             ConnectionSaver::save($data['connection'], (string) Arr::get($data, 'connection_key', ''));
 
+            if ($simulate) {
+                $misc = $settings->getMisc();
+                $misc['simulate_emails'] = 'yes';
+                $settings->updateMiscSettings($misc);
+            }
+
             return $this->sendSuccess([
-                'message'     => __('Settings saved.', 'fluent-smtp'),
+                'message'     => $simulate ? __('Settings saved. Email Simulation is on.', 'fluent-smtp') : __('Settings saved.', 'fluent-smtp'),
                 'connections' => SecretMasker::maskConnections($settings->getConnections()),
                 'mappings'    => $settings->getMappings(),
                 'misc'        => $settings->getMisc()

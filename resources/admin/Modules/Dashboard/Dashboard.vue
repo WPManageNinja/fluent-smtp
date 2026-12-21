@@ -19,13 +19,16 @@
                 <div v-if="recommended && recommended.settings && !skip_recommended" class="fsmtp_recommended">
                     <h2>{{ recommended.title }}</h2>
                     <p>{{ recommended.subtitle }}</p>
+                    <el-alert v-if="recommended.warning" :title="recommended.warning" type="warning" :closable="false" show-icon/>
                     <el-button @click="setRecommendation()" type="primary">{{ recommended.button_text }}</el-button>
                     <el-button @click="skip_recommended = true" type="info">{{ $t('Skip') }}</el-button>
                 </div>
                 <template v-else>
                     <!-- Once a service is picked, the wizard's own "Connect <service>" row says this. -->
                     <h2 v-if="!new_connection.provider">{{ $t('__wizard_instruction') }}</h2>
+                    <el-alert v-if="import_simulates" :title="recommended.warning" type="warning" :closable="false" show-icon/>
                     <connection-wizard
+                        :simulate="import_simulates"
                         :connection="new_connection"
                         :is_new="true"
                         :connection_key="false"
@@ -239,7 +242,8 @@ export default {
             ],
             loading: true,
             load_error: '',
-            skip_recommended: false
+            skip_recommended: false,
+            import_accepted: false
         };
     },
     computed: {
@@ -269,6 +273,10 @@ export default {
                 return false;
             }
             return this.appVars.recommended;
+        },
+        // Skip leads to the same form as Import, so only an accepted offer may ask for simulation.
+        import_simulates() {
+            return this.import_accepted && !!(this.recommended && this.recommended.simulate);
         }
     },
     methods: {
@@ -319,6 +327,7 @@ export default {
         setRecommendation() {
             this.new_connection = JSON.parse(JSON.stringify(this.recommended.settings));
             this.skip_recommended = true;
+            this.import_accepted = true;
         }
     },
     created() {
