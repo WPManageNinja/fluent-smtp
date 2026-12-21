@@ -34,6 +34,7 @@ Our parent company <a title="WP Manage Ninja" href="https://wpmanageninja.com">W
 * Outlook / Office 365 / Microsoft 365 (OAuth API)
 * SendGrid (API)
 * Mailgun (API)
+* AhaSend (API v2)
 * Cloudflare Email Sending (API)
 * toSend (API)
 * Brevo, formerly Sendinblue (API)
@@ -130,6 +131,11 @@ Read the documentation for <a href="https://fluentsmtp.com/docs/setup-outlook-wi
 
 == 🎉 SMTP2GO Email API Connection ==
 SMTP2GO handles both transactional and marketing mail, with per-message statistics in its dashboard. FluentSMTP uses their official API.
+
+== AhaSend API Connection ==
+Choose **AhaSend** and enter your account ID and a [send-only API key](https://ahasend.com/docs/send-api/credentials) for your verified sender domain. FluentSMTP checks the connection in AhaSend's sandbox when you save it. No email is delivered during this check. Use Email Test to send a real message.
+
+For messages with multiple recipients, AhaSend supports up to 50 addresses across To, CC and BCC. It accepts one Reply-To address. If only some recipients are accepted, the log response lists the rejections and FluentSMTP avoids resending the message to everyone through the fallback connection.
 
 == 🎉 Cloudflare Email API Connection ==
 Send WordPress emails through **Cloudflare Email Sending** using their native REST API. If your domain is already on Cloudflare, you can send transactional email directly from Cloudflare's edge network, fast, reliable, and with built-in SPF/DKIM/DMARC. FluentSMTP handles the full request shape, including attachments, CC/BCC, Reply-To, and custom headers. The API token is checked when you save it and again on the connection screen, so a bad token is reported before an email needs it.

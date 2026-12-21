@@ -71,6 +71,7 @@ class ComposerStaticInit9b719a7d374be78de74c2068943692fe
         'FluentMail\\App\\Services\\Mailer\\BaseHandler' => __DIR__ . '/../..' . '/app/Services/Mailer/BaseHandler.php',
         'FluentMail\\App\\Services\\Mailer\\FluentPHPMailer' => __DIR__ . '/../..' . '/app/Services/Mailer/FluentPHPMailer.php',
         'FluentMail\\App\\Services\\Mailer\\Manager' => __DIR__ . '/../..' . '/app/Services/Mailer/Manager.php',
+        'FluentMail\\App\\Services\\Mailer\\Providers\\AhaSend\\Handler' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/AhaSend/Handler.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\AmazonSes\\Handler' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/AmazonSes/Handler.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\AmazonSes\\SimpleEmailService' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/AmazonSes/SimpleEmailService.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\AmazonSes\\SimpleEmailServiceMessage' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/AmazonSes/SimpleEmailServiceMessage.php',
