@@ -68,6 +68,7 @@ class Converter
     public function getSuggestedConnection()
     {
         $offer = false;
+        $real = false;
         $first = false;
         $notes = [];
 
@@ -77,9 +78,13 @@ class Converter
             if (isset($answer['settings'])) {
                 $first = $first ?: $answer;
 
-                // A plugin that is running comes before settings another one left behind, unless it is only on PHP mail.
-                if (!$offer && $source['loaded'] && $answer['settings']['provider'] !== 'default') {
-                    $offer = $answer;
+                // These plugins store the PHP mail mailer on activation, so it does not show that one was set up.
+                if ($answer['settings']['provider'] !== 'default') {
+                    $real = $real ?: $answer;
+
+                    if (!$offer && $source['loaded']) {
+                        $offer = $answer;
+                    }
                 }
             } elseif ($source['loaded'] && isset($answer['unsupported'])) {
                 /* translators: 1: plugin name, 2: the mailer set up in that plugin */
@@ -87,7 +92,8 @@ class Converter
             }
         }
 
-        $offer = $offer ?: $first;
+        // A running plugin's mailer first, then one left behind, then PHP mail.
+        $offer = $offer ?: ($real ?: $first);
 
         if ($notes) {
             $offer = ($offer ?: []) + ['notes' => $notes];
@@ -96,7 +102,7 @@ class Converter
         return $offer;
     }
 
-    // The plugins settings are imported from, in the order they are tried when none of them is running.
+    // The plugins settings are imported from. The order decides between two that are equally placed.
     private function sources()
     {
         // Both versions of Easy WP SMTP define this constant.
