@@ -226,6 +226,18 @@ return function () {
         FsmtpTest::assertSame('old.example.test', $field($offerWith(['swpsmtp_options' => $legacy]), 'host'), 'both set');
     });
 
+    FsmtpTest::case('settings from more than one plugin: the order they are tried in', function () use ($field, $offerWith, $mail, $smtp, $legacy) {
+        $fallback = $offerWith(['wp_mail_smtp' => ['mail' => ['mailer' => 'postmark'] + $mail], 'swpsmtp_options' => $legacy]);
+        FsmtpTest::assertSame('old.example.test', $field($fallback, 'host'), 'Easy WP SMTP 1 beside a WP Mail SMTP setup that cannot be imported');
+
+        $both = $offerWith([
+            'wp_mail_smtp' => ['mail' => $mail, 'smtp' => $smtp],
+            'easy_wp_smtp' => ['mail' => $mail, 'smtp' => ['host' => 'easy.example.test'] + $smtp],
+        ]);
+        FsmtpTest::assertSame('smtp.example.test', $field($both, 'host'), 'host when both can be imported');
+        FsmtpTest::assertSame('Import From WP Mail SMTP', is_array($both) ? $both['button_text'] : null, 'button when both can be imported');
+    });
+
     FsmtpTest::case('WP Mail SMTP: a password that is not encrypted loses its slashes once', function () use ($field, $offerWith, $mail, $smtp) {
         $offer = $offerWith(['wp_mail_smtp' => ['mail' => $mail, 'smtp' => ['auth' => true, 'pass' => 'pa\\\\ss'] + $smtp]]);
 
