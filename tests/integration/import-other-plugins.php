@@ -57,8 +57,18 @@ return function () {
         return is_array($offer) && isset($offer['settings'][$name]) ? $offer['settings'][$name] : null;
     };
 
-    $key = str_repeat('k', SODIUM_CRYPTO_SECRETBOX_KEYBYTES);
-    $encrypt = function ($plain) use ($key) {
+    /*
+     * Both plugins encrypt the SMTP password with sodium, and the importer reads it back with sodium and
+     * mbstring. Where either is missing, a password is stored here as typed, which the importer passes
+     * through, and the cases about the encryption itself are skipped.
+     */
+    $canDecrypt = function_exists('sodium_crypto_secretbox') && function_exists('sodium_crypto_secretbox_open') && function_exists('mb_strlen') && function_exists('mb_substr');
+    $key = $canDecrypt ? str_repeat('k', SODIUM_CRYPTO_SECRETBOX_KEYBYTES) : '';
+    $encrypt = function ($plain) use ($key, $canDecrypt) {
+        if (!$canDecrypt) {
+            return $plain;
+        }
+
         $nonce = str_repeat('n', SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
         return base64_encode($nonce . sodium_crypto_secretbox($plain, $nonce, $key));
     };
@@ -158,7 +168,12 @@ return function () {
         FsmtpTest::assertSame(null, $field($offer, 'password') ?: null, 'password');
     });
 
-    FsmtpTest::case('each plugin\'s own filters for its encryption key are honoured', function () use ($field, $offerWith, $mail, $smtp, $key, $encrypt) {
+    FsmtpTest::case('each plugin\'s own filters for its encryption key are honoured', function () use ($field, $offerWith, $mail, $smtp, $key, $encrypt, $canDecrypt) {
+        if (!$canDecrypt) {
+            FsmtpTest::skip('sodium and mbstring are needed to encrypt a password and read it back');
+            return;
+        }
+
         foreach (['wp_mail_smtp', 'easy_wp_smtp'] as $option) {
             $stored = [$option => ['mail' => $mail, 'smtp' => ['auth' => true, 'pass' => $encrypt('probe-pass')] + $smtp]];
 
@@ -234,7 +249,12 @@ return function () {
             FsmtpTest::assertSame('no', $field($offer, 'force_from_email'), 'force From email with the constant 1, which the plugins do not accept');
         });
 
-        FsmtpTest::case($label . ': the encryption key can come from wp-config', function () use ($field, $childOffer, $option, $prefix, $mail, $smtp, $key, $encrypt) {
+        FsmtpTest::case($label . ': the encryption key can come from wp-config', function () use ($field, $childOffer, $option, $prefix, $mail, $smtp, $key, $encrypt, $canDecrypt) {
+            if (!$canDecrypt) {
+                FsmtpTest::skip('sodium and mbstring are needed to encrypt a password and read it back');
+                return;
+            }
+
             $offer = $childOffer(
                 [$prefix . 'CRYPTO_KEY' => $key],
                 [$option => ['mail' => $mail, 'smtp' => ['auth' => true, 'pass' => $encrypt('probe-pass')] + $smtp]]
