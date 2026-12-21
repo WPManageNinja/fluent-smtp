@@ -66,20 +66,33 @@ class Converter
 
     public function getSuggestedConnection()
     {
-        foreach ($this->sources() as $source) {
-            $offer = $this->{$source['reader']}($source);
+        $offer = false;
+        $first = false;
 
-            if ($offer) {
-                return $offer;
+        foreach ($this->sources() as $source) {
+            $answer = $this->{$source['reader']}($source);
+
+            if (!$answer) {
+                continue;
+            }
+
+            $first = $first ?: $answer;
+
+            // A plugin that is running comes before settings another one left behind, unless it is only on PHP mail.
+            if (!$offer && $source['loaded'] && $answer['settings']['provider'] !== 'default') {
+                $offer = $answer;
             }
         }
 
-        return false;
+        return $offer ?: $first;
     }
 
-    // The plugins settings are imported from, in the order they are tried.
+    // The plugins settings are imported from, in the order they are tried when none of them is running.
     private function sources()
     {
+        // Both versions of Easy WP SMTP define this constant.
+        $easy = defined('EasyWPSMTP_PLUGIN_VERSION') ? EasyWPSMTP_PLUGIN_VERSION : false;
+
         $easyLabels = [
             'title'       => __('Import data from your current plugin (Easy WP SMTP)', 'fluent-smtp'),
             'button_text' => __('Import From Easy WP SMTP', 'fluent-smtp')
@@ -88,6 +101,7 @@ class Converter
         return [
             [
                 'reader'      => 'maybeWPMailSmtp',
+                'loaded'      => defined('WPMS_PLUGIN_VER'),
                 'option'      => 'wp_mail_smtp',
                 'constants'   => 'WPMS_',
                 'title'       => __('Import data from your current plugin (WP Mail SMTP)', 'fluent-smtp'),
@@ -95,11 +109,13 @@ class Converter
             ],
             [
                 'reader'      => 'maybeWPMailSmtp',
+                'loaded'      => $easy && version_compare($easy, '2', '>='),
                 'option'      => 'easy_wp_smtp',
                 'constants'   => 'EASY_WP_SMTP_'
             ] + $easyLabels,
             [
-                'reader'      => 'maybeEasySmtp'
+                'reader'      => 'maybeEasySmtp',
+                'loaded'      => $easy && version_compare($easy, '2', '<')
             ] + $easyLabels
         ];
     }
