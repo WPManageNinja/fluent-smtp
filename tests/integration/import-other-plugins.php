@@ -258,14 +258,27 @@ return function () {
         $offer = $childOffer(['EasyWPSMTP_PLUGIN_VERSION' => '1.5.3'], ['wp_mail_smtp' => $wpms, 'easy_wp_smtp' => $easy]);
         FsmtpTest::assertSame('smtp.example.test', $field($offer, 'host'), 'Easy WP SMTP 1 running without settings, version 2 and WP Mail SMTP left behind');
 
-        // A plugin stores the PHP mail mailer as soon as it is activated, before anyone sets it up.
+        // WP Mail SMTP and Easy WP SMTP 2 store the PHP mail mailer as soon as they are activated, before anyone sets them up.
         $unconfigured = ['mail' => ['mailer' => 'mail'] + $mail];
+
         $offer = $childOffer(['EasyWPSMTP_PLUGIN_VERSION' => '2.16.0'], ['wp_mail_smtp' => $wpms, 'easy_wp_smtp' => $unconfigured]);
-        FsmtpTest::assertSame('smtp.example.test', $field($offer, 'host'), 'a running plugin that is only on PHP mail does not hide settings left behind');
+        FsmtpTest::assertSame('smtp.example.test', $field($offer, 'host'), 'running on PHP mail, later in the list: the settings left behind are offered');
+
+        $offer = $childOffer(['WPMS_PLUGIN_VER' => '4.11.0'], ['wp_mail_smtp' => $unconfigured, 'easy_wp_smtp' => $easy]);
+        FsmtpTest::assertSame('easy.example.test', $field($offer, 'host'), 'running on PHP mail, earlier in the list: the settings left behind are offered');
+
+        $offer = $childOffer(['WPMS_PLUGIN_VER' => '4.11.0', 'EasyWPSMTP_PLUGIN_VERSION' => '2.16.0'], ['wp_mail_smtp' => $unconfigured, 'easy_wp_smtp' => $easy]);
+        FsmtpTest::assertSame('easy.example.test', $field($offer, 'host'), 'both running, the first on PHP mail');
+
+        $offer = $childOffer([], ['wp_mail_smtp' => $unconfigured, 'easy_wp_smtp' => $easy]);
+        FsmtpTest::assertSame('easy.example.test', $field($offer, 'host'), 'neither running, the first on PHP mail');
 
         $offer = $childOffer(['EasyWPSMTP_PLUGIN_VERSION' => '2.16.0'], ['easy_wp_smtp' => $unconfigured]);
-        FsmtpTest::assertSame('default', $field($offer, 'provider'), 'a running plugin on PHP mail is offered when nothing else is');
+        FsmtpTest::assertSame('default', $field($offer, 'provider'), 'PHP mail is offered when nothing else is');
         FsmtpTest::assertSame('Import From Easy WP SMTP', is_array($offer) ? $offer['button_text'] : null, 'and it is that plugin\'s offer');
+
+        $offer = $childOffer(['EasyWPSMTP_PLUGIN_VERSION' => '2.16.0'], ['wp_mail_smtp' => $unconfigured, 'easy_wp_smtp' => $unconfigured]);
+        FsmtpTest::assertSame('Import From WP Mail SMTP', is_array($offer) ? $offer['button_text'] : null, 'both on PHP mail: the first in the list');
     });
 
     FsmtpTest::case('a running plugin whose mailer cannot be imported is named', function () use ($field, $childOffer, $mail, $smtp, $legacy) {
