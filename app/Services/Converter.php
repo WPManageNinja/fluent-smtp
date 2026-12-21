@@ -371,7 +371,7 @@ class Converter
             'password'   => $this->decryptEasySMTPPass(Arr::get($settings, 'smtp_settings.password')),
             'auto_tls'   => 'no',
             'encryption' => Arr::get($settings, 'smtp_settings.type_encryption')
-        ]) + ['driver' => 'smtp'];
+        ]);
     }
 
     private function decryptEasySMTPPass($temp_password)
