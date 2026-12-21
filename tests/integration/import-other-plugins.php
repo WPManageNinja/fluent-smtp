@@ -181,6 +181,20 @@ return function () {
         }
     });
 
+    FsmtpTest::case('Easy WP SMTP 1: settings the plugin itself does not use yet are not offered', function () use ($offerWith, $field, $legacy) {
+        // What version 1.5.3 stores when it is activated in wp-admin, before anyone opens its settings.
+        $placeholder = [
+            'from_email_field' => '', 'from_name_field' => '', 'force_from_name_replace' => 0, 'sub_mode' => 0,
+            'smtp_settings'    => ['host' => 'smtp.example.com', 'type_encryption' => 'none', 'port' => 25, 'autentication' => 'yes', 'username' => '', 'password' => ''],
+        ];
+        FsmtpTest::assertSame(false, $offerWith(['swpsmtp_options' => $placeholder]), 'the activation placeholder');
+
+        // The plugin sends through its SMTP settings only once both a From email and a From name are set.
+        FsmtpTest::assertSame(false, $offerWith(['swpsmtp_options' => ['from_name_field' => ''] + $legacy]), 'no From name');
+        FsmtpTest::assertSame(false, $offerWith(['swpsmtp_options' => ['from_email_field' => ''] + $legacy]), 'no From email');
+        FsmtpTest::assertSame('old.example.test', $field($offerWith(['swpsmtp_options' => $legacy]), 'host'), 'both set');
+    });
+
     FsmtpTest::case('WP Mail SMTP: a password that is not encrypted loses its slashes once', function () use ($field, $offerWith, $mail, $smtp) {
         $offer = $offerWith(['wp_mail_smtp' => ['mail' => $mail, 'smtp' => ['auth' => true, 'pass' => 'pa\\\\ss'] + $smtp]]);
 

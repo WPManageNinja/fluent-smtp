@@ -288,6 +288,11 @@ class Converter
             return false;
         }
 
+        // Version 1 stores placeholder settings on activation and sends through them only once both of these are set.
+        if (empty($settings['from_email_field']) || empty($settings['from_name_field'])) {
+            return false;
+        }
+
         $auth = Arr::get($settings, 'smtp_settings.autentication') === 'yes' ? 'yes' : 'no';
 
         $commonSettings = [
