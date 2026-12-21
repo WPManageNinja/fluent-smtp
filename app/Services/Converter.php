@@ -68,23 +68,31 @@ class Converter
     {
         $offer = false;
         $first = false;
+        $notes = [];
 
         foreach ($this->sources() as $source) {
             $answer = $this->{$source['reader']}($source);
 
-            if (!$answer) {
-                continue;
-            }
+            if (isset($answer['settings'])) {
+                $first = $first ?: $answer;
 
-            $first = $first ?: $answer;
-
-            // A plugin that is running comes before settings another one left behind, unless it is only on PHP mail.
-            if (!$offer && $source['loaded'] && $answer['settings']['provider'] !== 'default') {
-                $offer = $answer;
+                // A plugin that is running comes before settings another one left behind, unless it is only on PHP mail.
+                if (!$offer && $source['loaded'] && $answer['settings']['provider'] !== 'default') {
+                    $offer = $answer;
+                }
+            } elseif ($source['loaded'] && isset($answer['unsupported'])) {
+                /* translators: 1: plugin name, 2: the mailer set up in that plugin */
+                $notes[] = sprintf(__('%1$s is set up with a mailer FluentSMTP cannot import (%2$s). Set that connection up by hand.', 'fluent-smtp'), $source['name'], $answer['unsupported']);
             }
         }
 
-        return $offer ?: $first;
+        $offer = $offer ?: $first;
+
+        if ($notes) {
+            $offer = ($offer ?: []) + ['notes' => $notes];
+        }
+
+        return $offer;
     }
 
     // The plugins settings are imported from, in the order they are tried when none of them is running.
@@ -101,6 +109,7 @@ class Converter
         return [
             [
                 'reader'      => 'maybeWPMailSmtp',
+                'name'        => 'WP Mail SMTP',
                 'loaded'      => defined('WPMS_PLUGIN_VER'),
                 'option'      => 'wp_mail_smtp',
                 'constants'   => 'WPMS_',
@@ -109,12 +118,14 @@ class Converter
             ],
             [
                 'reader'      => 'maybeWPMailSmtp',
+                'name'        => 'Easy WP SMTP',
                 'loaded'      => $easy && version_compare($easy, '2', '>='),
                 'option'      => 'easy_wp_smtp',
                 'constants'   => 'EASY_WP_SMTP_'
             ] + $easyLabels,
             [
                 'reader'      => 'maybeEasySmtp',
+                'name'        => 'Easy WP SMTP',
                 'loaded'      => $easy && version_compare($easy, '2', '<')
             ] + $easyLabels
         ];
@@ -189,7 +200,7 @@ class Converter
             return $this->offer($source, $commonSettings, 'default');
         }
 
-        return false;
+        return is_string($mailer) && $mailer !== '' ? ['unsupported' => $mailer] : false;
     }
 
     private function offer($source, $sender, $provider, $settings = [])
