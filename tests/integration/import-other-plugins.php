@@ -268,6 +268,48 @@ return function () {
         FsmtpTest::assertSame('Import From Easy WP SMTP', is_array($offer) ? $offer['button_text'] : null, 'and it is that plugin\'s offer');
     });
 
+    FsmtpTest::case('a running plugin whose mailer cannot be imported is named', function () use ($field, $childOffer, $mail, $smtp, $legacy) {
+        $postmark = ['mail' => ['mailer' => 'postmark'] + $mail];
+        $note = 'WP Mail SMTP is set up with a mailer FluentSMTP cannot import (postmark). Set that connection up by hand.';
+
+        $answer = $childOffer(['WPMS_PLUGIN_VER' => '4.11.0'], ['wp_mail_smtp' => $postmark]);
+        FsmtpTest::assertSame(['notes' => [$note]], $answer, 'WP Mail SMTP running on Postmark');
+
+        $answer = $childOffer([], ['wp_mail_smtp' => $postmark]);
+        FsmtpTest::assertSame(false, $answer, 'the same settings left behind by a plugin that is not running');
+
+        $answer = $childOffer(['EasyWPSMTP_PLUGIN_VERSION' => '2.16.0'], ['easy_wp_smtp' => $postmark]);
+        FsmtpTest::assertSame(
+            ['notes' => ['Easy WP SMTP is set up with a mailer FluentSMTP cannot import (postmark). Set that connection up by hand.']],
+            $answer,
+            'Easy WP SMTP 2 running on Postmark'
+        );
+
+        $answer = $childOffer(['WPMS_PLUGIN_VER' => '4.11.0'], ['wp_mail_smtp' => $postmark, 'swpsmtp_options' => $legacy]);
+        FsmtpTest::assertSame('old.example.test', $field($answer, 'host'), 'settings another plugin left behind are still offered');
+        FsmtpTest::assertSame([$note], is_array($answer) && isset($answer['notes']) ? $answer['notes'] : null, 'and the running plugin is named beside them');
+
+        $answer = $childOffer(
+            ['WPMS_PLUGIN_VER' => '4.11.0', 'EasyWPSMTP_PLUGIN_VERSION' => '2.16.0'],
+            ['wp_mail_smtp' => ['mail' => $mail, 'smtp' => $smtp], 'easy_wp_smtp' => $postmark]
+        );
+        FsmtpTest::assertSame('smtp.example.test', $field($answer, 'host'), 'two running plugins: the first is offered');
+        FsmtpTest::assertSame(
+            ['Easy WP SMTP is set up with a mailer FluentSMTP cannot import (postmark). Set that connection up by hand.'],
+            is_array($answer) && isset($answer['notes']) ? $answer['notes'] : null,
+            'two running plugins: the second is named'
+        );
+
+        $answer = $childOffer(['WPMS_PLUGIN_VER' => '4.11.0'], ['wp_mail_smtp' => ['mail' => $mail, 'smtp' => $smtp], 'easy_wp_smtp' => $postmark]);
+        FsmtpTest::assertSame('smtp.example.test', $field($answer, 'host'), 'one running plugin: it is offered');
+        FsmtpTest::assertSame(false, is_array($answer) && isset($answer['notes']), 'a plugin that is not running is not named beside an offer');
+
+        foreach (['an empty mailer' => '', 'a mailer that is not text' => ['postmark']] as $label => $mailer) {
+            $answer = $childOffer(['WPMS_PLUGIN_VER' => '4.11.0'], ['wp_mail_smtp' => ['mail' => ['mailer' => $mailer] + $mail]]);
+            FsmtpTest::assertSame(false, $answer, $label);
+        }
+    });
+
     FsmtpTest::case('WP Mail SMTP: a password that is not encrypted loses its slashes once', function () use ($field, $offerWith, $mail, $smtp) {
         $offer = $offerWith(['wp_mail_smtp' => ['mail' => $mail, 'smtp' => ['auth' => true, 'pass' => 'pa\\\\ss'] + $smtp]]);
 

@@ -12,7 +12,11 @@
                     <p>{{ $t('__wizard_sub') }}</p>
                 </div>
 
-                <div v-if="recommended && !skip_recommended" class="fsmtp_recommended">
+                <template v-if="recommended && recommended.notes">
+                    <el-alert v-for="note in recommended.notes" :key="note" :title="note" type="info" :closable="false" show-icon/>
+                </template>
+
+                <div v-if="recommended && recommended.settings && !skip_recommended" class="fsmtp_recommended">
                     <h2>{{ recommended.title }}</h2>
                     <p>{{ recommended.subtitle }}</p>
                     <el-button @click="setRecommendation()" type="primary">{{ recommended.button_text }}</el-button>
