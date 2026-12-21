@@ -66,27 +66,42 @@ class Converter
 
     public function getSuggestedConnection()
     {
-        $wpMailSmtp = $this->maybeWPMailSmtp([
-            'option'      => 'wp_mail_smtp',
-            'constants'   => 'WPMS_',
-            'title'       => __('Import data from your current plugin (WP Mail SMTP)', 'fluent-smtp'),
-            'button_text' => __('Import From WP Mail SMTP', 'fluent-smtp')
-        ]);
-        if($wpMailSmtp) {
-            return $wpMailSmtp;
+        foreach ($this->sources() as $source) {
+            $offer = $this->{$source['reader']}($source);
+
+            if ($offer) {
+                return $offer;
+            }
         }
 
-        // Version 2 keeps version 1's option after upgrading from it, with settings it no longer uses.
-        if (get_option('easy_wp_smtp')) {
-            return $this->maybeWPMailSmtp([
+        return false;
+    }
+
+    // The plugins settings are imported from, in the order they are tried.
+    private function sources()
+    {
+        $easyLabels = [
+            'title'       => __('Import data from your current plugin (Easy WP SMTP)', 'fluent-smtp'),
+            'button_text' => __('Import From Easy WP SMTP', 'fluent-smtp')
+        ];
+
+        return [
+            [
+                'reader'      => 'maybeWPMailSmtp',
+                'option'      => 'wp_mail_smtp',
+                'constants'   => 'WPMS_',
+                'title'       => __('Import data from your current plugin (WP Mail SMTP)', 'fluent-smtp'),
+                'button_text' => __('Import From WP Mail SMTP', 'fluent-smtp')
+            ],
+            [
+                'reader'      => 'maybeWPMailSmtp',
                 'option'      => 'easy_wp_smtp',
-                'constants'   => 'EASY_WP_SMTP_',
-                'title'       => __('Import data from your current plugin (Easy WP SMTP)', 'fluent-smtp'),
-                'button_text' => __('Import From Easy WP SMTP', 'fluent-smtp')
-            ]);
-        }
-
-        return $this->maybeEasySmtp();
+                'constants'   => 'EASY_WP_SMTP_'
+            ] + $easyLabels,
+            [
+                'reader'      => 'maybeEasySmtp'
+            ] + $easyLabels
+        ];
     }
 
     private function maybeWPMailSmtp($source)
@@ -281,8 +296,13 @@ class Converter
     /*
      * For EasySMTP
      */
-    private function maybeEasySmtp()
+    private function maybeEasySmtp($source)
     {
+        // Version 2 keeps version 1's option after upgrading from it, with settings it no longer uses.
+        if (get_option('easy_wp_smtp')) {
+            return false;
+        }
+
         $settings = get_option('swpsmtp_options');
 
         if (!$settings || !is_array($settings)) {
@@ -295,11 +315,6 @@ class Converter
         }
 
         $auth = Arr::get($settings, 'smtp_settings.autentication') === 'yes' ? 'yes' : 'no';
-
-        $source = [
-            'title'       => __('Import data from your current plugin (Easy WP SMTP)', 'fluent-smtp'),
-            'button_text' => __('Import From Easy WP SMTP', 'fluent-smtp')
-        ];
 
         $sender = [
             'sender_name'      => Arr::get($settings, 'from_name_field'),
