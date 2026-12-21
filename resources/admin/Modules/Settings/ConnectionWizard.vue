@@ -219,7 +219,7 @@ import cloudflare from './Partials/Providers/Cloudflare';
 
 export default {
     name: 'ConnectionWizard',
-    props: ['connection', 'is_new', 'providers', 'connection_key', 'connections', 'hide_chosen'],
+    props: ['connection', 'is_new', 'providers', 'connection_key', 'connections', 'hide_chosen', 'simulate'],
     components: {
         ses: AmazonSes,
         mailgun,
@@ -329,7 +329,8 @@ export default {
             this.has_error = false;
             this.$post('settings', {
                 connection: this.connection,
-                connection_key: this.connection_key
+                connection_key: this.connection_key,
+                ...(this.simulate ? { simulate_emails: 'yes' } : {})
             })
                 .then(response => {
                     this.$notify.success(response.data.message);

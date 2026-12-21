@@ -45,6 +45,7 @@ class Converter
         'mail.return_path'         => ['SET_RETURN_PATH', 'true'],
         'mail.from_name_force'     => ['MAIL_FROM_NAME_FORCE', 'true'],
         'mail.from_email_force'    => ['MAIL_FROM_FORCE', 'true'],
+        'general.do_not_send'      => ['DO_NOT_SEND', 'value'],
         'smtp.host'                => ['SMTP_HOST', 'value'],
         'smtp.port'                => ['SMTP_PORT', 'value'],
         'smtp.encryption'          => ['SSL', 'defined'],
@@ -151,6 +152,8 @@ class Converter
             'return_path'      => $this->sourceValue($source, $stored, 'mail', 'return_path') == 1 ? 'yes' : 'no'
         ];
 
+        $source['not_sending'] = (bool) $this->sourceValue($source, $stored, 'general', 'do_not_send');
+
         // Let's try the SMTP First
         $mailer = $this->sourceValue($source, $stored, 'mail', 'mailer');
 
@@ -211,12 +214,21 @@ class Converter
             unset($settings['force_from_email']);
         }
 
-        return [
+        $offer = [
             'title'       => $source['title'],
             'subtitle'    => __('We have detected other SMTP plugin\'s settings available on your site. Click bellow to pre-populate the values', 'fluent-smtp'),
             'settings'    => $settings,
             'button_text' => $source['button_text']
         ];
+
+        // The plugin was set not to send: accepting the offer must not start sending.
+        if (!empty($source['not_sending'])) {
+            $offer['simulate'] = true;
+            /* translators: %s: plugin name */
+            $offer['warning'] = sprintf(__('%s is set not to send emails. Importing switches Email Simulation on: nothing is sent, test emails included, until you switch it off in Settings.', 'fluent-smtp'), $source['name']);
+        }
+
+        return $offer;
     }
 
     private function sourceValue($source, $stored, $group, $key, $default = null)

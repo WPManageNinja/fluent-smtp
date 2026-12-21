@@ -337,6 +337,50 @@ return function () {
             $prefix . 'SET_RETURN_PATH'      => false,
         ];
 
+        FsmtpTest::case($label . ': Do Not Send marks the offer, as the plugin itself reads the setting', function () use ($childOffer, $option, $prefix, $label, $mail, $smtp) {
+            $name = $label === 'WP Mail SMTP' ? 'WP Mail SMTP' : 'Easy WP SMTP';
+            $warning = $name . ' is set not to send emails. Importing switches Email Simulation on: nothing is sent, test emails included, until you switch it off in Settings.';
+            $with = function ($value) use ($mail, $smtp) {
+                return ['mail' => $mail, 'smtp' => $smtp] + ($value === null ? [] : ['general' => ['do_not_send' => $value]]);
+            };
+            // Each row: constants, stored value, what the real plugin read (measured on WP Mail SMTP 4.11.0 and Easy WP SMTP 2.16.0).
+            $cells = [
+                'nothing stored'                          => [[], null, false],
+                'stored on'                               => [[], true, true],
+                'constant false, stored on'               => [[$prefix . 'ON' => true, $prefix . 'DO_NOT_SEND' => false], true, true],
+                'constant true, stored off'               => [[$prefix . 'ON' => true, $prefix . 'DO_NOT_SEND' => true], false, true],
+                'constant true but constants switched off' => [[$prefix . 'ON' => false, $prefix . 'DO_NOT_SEND' => true], false, false],
+                'constant true without the main constant' => [[$prefix . 'DO_NOT_SEND' => true], false, false],
+            ];
+
+            foreach ($cells as $cell => $row) {
+                list($constants, $stored, $notSending) = $row;
+                $offer = $childOffer($constants, [$option => $with($stored)]);
+
+                FsmtpTest::assertSame('smtp.example.test', is_array($offer) ? $offer['settings']['host'] : null, $cell . ': offered');
+                FsmtpTest::assertSame($notSending ? true : null, isset($offer['simulate']) ? $offer['simulate'] : null, $cell . ': simulate');
+                FsmtpTest::assertSame($notSending ? $warning : null, isset($offer['warning']) ? $offer['warning'] : null, $cell . ': warning');
+                FsmtpTest::assertSame([], is_array($offer) ? array_values(array_intersect(['simulate', 'warning', 'do_not_send'], array_keys($offer['settings']))) : ['no offer'], $cell . ': the connection settings stay clean');
+            }
+
+            $mailgun = $childOffer([], [$option => ['mail' => ['mailer' => 'mailgun'] + $mail, 'mailgun' => ['api_key' => 'key-probe-0000', 'domain' => 'mg.example.test'], 'general' => ['do_not_send' => true]]]);
+            FsmtpTest::assertSame(true, isset($mailgun['simulate']) ? $mailgun['simulate'] : null, 'a Mailgun setup is marked too');
+
+            $marker = $prefix === 'WPMS_' ? ['WPMS_PLUGIN_VER' => '4.11.0'] : ['EasyWPSMTP_PLUGIN_VERSION' => '2.16.0'];
+            $postmark = $childOffer($marker, [$option => ['mail' => ['mailer' => 'postmark'] + $mail, 'general' => ['do_not_send' => true]]]);
+            FsmtpTest::assertSame(['notes'], is_array($postmark) ? array_keys($postmark) : null, 'a setup that cannot be imported is only named');
+
+            // Only the settings being imported decide: a plugin that is just named does not, whatever it was set to.
+            $other = $prefix === 'WPMS_' ? 'easy_wp_smtp' : 'wp_mail_smtp';
+            $beside = $childOffer($marker, [
+                $option => ['mail' => ['mailer' => 'postmark'] + $mail, 'general' => ['do_not_send' => true]],
+                $other  => ['mail' => $mail, 'smtp' => ['host' => 'other.example.test'] + $smtp],
+            ]);
+            FsmtpTest::assertSame('other.example.test', is_array($beside) && isset($beside['settings']) ? $beside['settings']['host'] : null, 'settings left behind beside it are offered');
+            FsmtpTest::assertSame(1, is_array($beside) && isset($beside['notes']) ? count($beside['notes']) : 0, 'the running plugin is named');
+            FsmtpTest::assertSame(false, isset($beside['simulate']) || isset($beside['warning']), 'the offer is not marked by the named plugin');
+        });
+
         FsmtpTest::case($label . ': wp-config constants that switch settings off or on', function () use ($field, $childOffer, $option, $prefix, $stored, $overrides) {
             $offer = $childOffer([$prefix . 'ON' => true] + $overrides, [$option => $stored]);
 
