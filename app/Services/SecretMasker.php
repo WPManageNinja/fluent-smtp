@@ -87,7 +87,8 @@ class SecretMasker
      *
      * Nothing needs resolving on the way back in: every one of these is entered into
      * an empty form and posted to its own register endpoint, so a save always carries
-     * a freshly typed value and never a mask.
+     * a freshly typed value and never a mask. A webhook's form stays open once connected,
+     * and an empty URL there keeps the saved one.
      */
     const NOTIFICATION_SECRET_FIELDS = ['token', 'site_token', 'webhook_url', 'api_token', 'user_key'];
 

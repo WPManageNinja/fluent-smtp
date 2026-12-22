@@ -332,15 +332,18 @@ class SchedulerHandler
 
                 if ($driver == 'webhook') {
                     NotificationHelper::sendWebhookMessage(
-                        NotificationHelper::formatWebhookPayload(
+                        NotificationHelper::webhookValues(
                             'connection_failed',
                             /* translators: %s: site title */
                             sprintf(__('[%s] An email connection stopped working', 'fluent-smtp'), fluentMailSiteTitle()),
                             $message,
-                            $provider
+                            [
+                                'error'        => $errorMessage,
+                                'provider'     => $provider,
+                                'sender_email' => Arr::get($connection, 'sender_email')
+                            ]
                         ),
-                        Arr::get($channelSettings, 'webhook_url'),
-                        false
+                        $channelSettings
                     );
                     continue;
                 }
@@ -518,17 +521,7 @@ class SchedulerHandler
             }
 
             if ($driver == 'webhook') {
-                NotificationHelper::sendWebhookMessage(
-                    NotificationHelper::formatWebhookPayload(
-                        $viaFallback ? 'email_sent_via_fallback' : 'email_failed',
-                        NotificationHelper::getNotificationHeading($viaFallback),
-                        $this->getErrorMessageFromResponse(maybe_unserialize(Arr::get($logData, 'response'))),
-                        $handler->getSetting('provider'),
-                        $logData
-                    ),
-                    Arr::get($channelSettings, 'webhook_url'),
-                    false
-                );
+                NotificationHelper::sendWebhookMessage(NotificationHelper::webhookValuesForEmail($handler, $logData, $viaFallback), $channelSettings);
                 continue;
             }
         }

@@ -24,12 +24,31 @@ class WebhookController extends Controller
     {
         $this->verify();
 
-        $webhookUrl = trim((string) Arr::get($request->get('settings', []), 'webhook_url'));
+        // WordPress adds slashes to what is posted, and a JSON template has backslashes of its own.
+        $input = wp_unslash($request->get('settings', []));
 
-        // sanitize_url() drops braces, and ntfy's message templates are written with them.
-        $webhookUrl = sanitize_url(str_replace(['{', '}'], ['%7B', '%7D'], $webhookUrl));
+        $webhookUrl = trim((string) Arr::get($input, 'webhook_url'));
 
-        $error = $this->urlError($webhookUrl);
+        // The browser never gets the saved URL, so an empty field keeps it.
+        if (!$webhookUrl) {
+            $webhookUrl = (string) Arr::get((new Settings())->notificationSettings(), $this->channel . '.webhook_url');
+        }
+
+        $settings = [
+            'status'      => 'yes',
+            // sanitize_url() drops braces, and ntfy's message templates are written with them.
+            'webhook_url' => sanitize_url(str_replace(['{', '}'], ['%7B', '%7D'], $webhookUrl))
+        ];
+
+        $error = $this->urlError($settings['webhook_url']);
+
+        // Not sanitized: that would change the JSON. It is only ever sent, and shown in the form. Teams has no template.
+        $template = trim((string) Arr::get($input, 'body_template'));
+
+        if (!$error && $template) {
+            $settings['body_template'] = $template;
+            $error = NotificationHelper::webhookTemplateError($template);
+        }
 
         if ($error) {
             return $this->sendError([
@@ -37,10 +56,7 @@ class WebhookController extends Controller
             ], 422);
         }
 
-        NotificationHelper::updateChannelSettings($this->channel, [
-            'status'      => 'yes',
-            'webhook_url' => $webhookUrl
-        ]);
+        NotificationHelper::updateChannelSettings($this->channel, $settings);
 
         return $this->sendSuccess([
             'message' => __('Settings saved.', 'fluent-smtp')
@@ -60,7 +76,7 @@ class WebhookController extends Controller
             ], 422);
         }
 
-        $result = $this->sendTest(Arr::get($settings, 'webhook_url'));
+        $result = $this->sendTest($settings);
 
         if (is_wp_error($result)) {
             return $this->sendError([
@@ -106,16 +122,21 @@ class WebhookController extends Controller
     }
 
     /**
-     * @param string $url
+     * @param array $settings
      * @return true|\WP_Error
      */
-    protected function sendTest($url)
+    protected function sendTest($settings)
     {
-        return NotificationHelper::sendWebhookMessage(
-            NotificationHelper::formatWebhookPayload('test', __('Test message', 'fluent-smtp'), NotificationHelper::getTestMessage()),
-            $url,
-            true
-        );
+        // Every value is filled in, so the receiving side can be set up from a test.
+        $values = NotificationHelper::webhookValues('test', __('Test message', 'fluent-smtp'), NotificationHelper::getTestMessage(), [
+            'error'        => __('This is a test. No email failed.', 'fluent-smtp'),
+            'provider'     => 'smtp',
+            'sender_email' => 'sender@example.com',
+            'to'           => 'recipient@example.com',
+            'subject'      => __('Test message', 'fluent-smtp')
+        ]);
+
+        return NotificationHelper::sendWebhookMessage($values, $settings, true);
     }
 
     private function title()

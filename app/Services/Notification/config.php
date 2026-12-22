@@ -82,6 +82,8 @@ return [
             'controller'  => 'FluentMail\App\Http\Controllers\WebhookController',
             'component'   => '_WebhookNotification',
             'info_component' => '_WebhookNotification',
+            'placeholders' => \FluentMail\App\Services\NotificationHelper::WEBHOOK_PLACEHOLDERS,
+            'default_template' => \FluentMail\App\Services\NotificationHelper::defaultWebhookTemplate(),
             'routes'      => [
                 'register'  => 'settings/webhook/register',
                 'test'      => 'settings/webhook/send-test',

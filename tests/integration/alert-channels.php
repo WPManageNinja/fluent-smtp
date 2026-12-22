@@ -104,13 +104,13 @@ return function () {
         FsmtpTest::assert(false !== strpos($cardText($card), site_url()), 'Teams test names the site');
 
         $payload = $byChannel($test('webhook', [200, ''])['requests'])['webhook'];
-        FsmtpTest::assertSame(['version', 'event', 'time', 'title', 'message', 'site', 'provider', 'email', 'logs_url'], array_keys($payload), 'webhook keys');
+        FsmtpTest::assertSame(NotificationHelper::WEBHOOK_PLACEHOLDERS, array_keys($payload), 'webhook keys');
         FsmtpTest::assertSame('test', $payload['event'], 'webhook event');
-        FsmtpTest::assertSame(['to' => [], 'subject' => ''], $payload['email'], 'no email in a test');
+        FsmtpTest::assertSame([], array_keys($payload, '', true), 'a test fills in every value');
     });
 
     $handler = new class {
-        public function getSetting($key) { return 'smtp'; }
+        public function getSetting($key) { return $key === 'provider' ? 'smtp' : 'sender@example.test'; }
     };
     $failure = function ($method, $logData) use ($run, $channels, $handler, $byChannel) {
         return $run(function () use ($method, $logData, $handler) {
@@ -135,9 +135,15 @@ return function () {
         FsmtpTest::assert(false !== strpos($posted['teams']['attachments'][0]['content']['actions'][0]['url'], 'status=failed'), 'Teams button opens the failed emails');
 
         FsmtpTest::assertSame('email_failed', $posted['webhook']['event'], 'webhook event');
-        FsmtpTest::assertSame('connection refused', $posted['webhook']['message'], 'webhook message');
-        FsmtpTest::assertSame('smtp', $posted['webhook']['provider'], 'webhook provider');
-        FsmtpTest::assertSame(['to' => ['one@example.test', 'two@example.test'], 'subject' => 'Suite subject'], $posted['webhook']['email'], 'webhook email');
+        foreach (['error' => 'connection refused', 'provider' => 'smtp', 'sender_email' => 'sender@example.test', 'to' => 'one@example.test, two@example.test', 'subject' => 'Suite subject'] as $key => $value) {
+            FsmtpTest::assertSame($value, $posted['webhook'][$key], 'webhook ' . $key);
+        }
+        // The same facts for people, one on each line.
+        $lines = explode("\n", $posted['webhook']['message']);
+        FsmtpTest::assertSame(7, count($lines), 'webhook message: ' . $posted['webhook']['message']);
+        FsmtpTest::assertSame($posted['webhook']['title'], $lines[0], 'webhook message starts with the title');
+        FsmtpTest::assertSame('Error Message: connection refused', $lines[5], 'webhook message has the error');
+        FsmtpTest::assert(false !== strpos($lines[6], 'status=failed'), 'webhook message opens the failed emails');
 
         foreach ($sent['requests'] as $request) {
             FsmtpTest::assertSame(false, $request['args']['blocking'], 'an alert does not wait for an answer');
@@ -168,7 +174,12 @@ return function () {
         foreach ($posted['teams']['attachments'][0]['content']['body'] as $block) {
             FsmtpTest::assertSame('RichTextBlock', $block['type'], 'Teams block type');
         }
-        FsmtpTest::assert(mb_strlen($posted['webhook']['message']) > 5000, 'the webhook gets the whole error');
+        FsmtpTest::assert(mb_strlen($posted['webhook']['error']) > 5000, 'the webhook gets the whole error');
+        // The text for people goes into chat apps, each with its own way to ping everyone.
+        FsmtpTest::assertSame(false, strpos($posted['webhook']['message'], '<!channel>'), 'webhook message has no Slack mention');
+        FsmtpTest::assertSame(false, strpos($posted['webhook']['message'], '@everyone'), 'webhook message has no @ mention');
+        FsmtpTest::assert(false !== strpos($posted['webhook']['message'], 'one@example.test'), 'an address in it stays as it is');
+        FsmtpTest::assertSame(0, strpos($posted['webhook']['subject'], '<!channel> @everyone'), 'the subject alone is exact');
     });
 
     FsmtpTest::case('a connection that stopped working reaches Teams and the webhook', function () use ($run, $channels, $byChannel, $cardText) {
@@ -179,7 +190,77 @@ return function () {
         FsmtpTest::assert(false !== strpos($cardText($posted['teams']), 'Token revoked'), 'Teams names the error');
         FsmtpTest::assertSame('connection_failed', $posted['webhook']['event'], 'webhook event');
         FsmtpTest::assertSame('gmail', $posted['webhook']['provider'], 'webhook provider');
+        FsmtpTest::assertSame('Token revoked', $posted['webhook']['error'], 'webhook error');
+        FsmtpTest::assertSame('sender@example.test', $posted['webhook']['sender_email'], 'webhook sender');
         FsmtpTest::assert(false !== strpos($posted['webhook']['message'], 'Token revoked'), 'webhook message');
+    });
+
+    /** Save the webhook's form the way WordPress hands it over, with slashes added. */
+    $save = function ($input, $stored = []) use ($run) {
+        $outcome = $run(function () use ($input) {
+            return FsmtpTest::ajax('POST', 'settings/webhook/register', ['settings' => wp_slash($input)]);
+        }, $stored, [200, '']);
+        return [$outcome['saved'], FsmtpTest::ajaxMessage($outcome['result'])];
+    };
+
+    FsmtpTest::case('an edited webhook body is sent in its own format, whatever the values are', function () use ($save, $run, $channels) {
+        // The backslash is JSON's own, and must survive the save.
+        $template = '{"text": "Line\\nbreak {{ error }}", "card": {"to": ["{{to}}"], "priority": 8}}';
+        list($saved) = $save(['webhook_url' => '', 'body_template' => $template], ['active_channel' => ['webhook'], 'webhook' => $channels['webhook']]);
+        FsmtpTest::assertSame($template, $saved['webhook']['body_template'], 'saved as typed');
+        FsmtpTest::assertSame($channels['webhook']['webhook_url'], $saved['webhook']['webhook_url'], 'an empty URL keeps the saved one');
+
+        $error = "550 \"no\"\r\n\\path \t </script> {{to}} é ";
+        $sent = $run(function () use ($error) {
+            (new SchedulerHandler())->maybeSendNotification(1, new class {
+                public function getSetting($key) { return 'smtp'; }
+            }, ['to' => 'one@example.test', 'subject' => 's', 'response' => maybe_serialize(['message' => $error . "\xC3"])]);
+        }, $saved, [200, '']);
+        FsmtpTest::assertSame(
+            ['text' => "Line\nbreak " . $error . "\u{FFFD}", 'card' => ['to' => ['one@example.test'], 'priority' => 8]],
+            json_decode($sent['requests'][0]['args']['body'], true),
+            'posted body'
+        );
+    });
+
+    FsmtpTest::case('a webhook body that would fail in an alert is not saved', function () use ($save) {
+        $url = 'https://93.184.216.34/hook';
+        foreach ([
+            '{"a": "{{subjct}}"}'      => '{{subjct}}',
+            '{"a": "{{to}}", "b": "{{site url}}"}' => '{{site url}}',
+            '{"a": {{error}}}'         => 'double quotes',
+            '{"a": "\\{{error}}"}'     => 'double quotes',
+            '{"a": "\\u00{{error}}"}'  => 'double quotes',
+            '{{message}}'              => 'double quotes',
+            '{"a": "b",}'              => 'not valid JSON',
+        ] as $template => $reason) {
+            list($saved, $message) = $save(['webhook_url' => $url, 'body_template' => $template]);
+            FsmtpTest::assertSame(null, $saved, 'nothing saved for ' . $template);
+            FsmtpTest::assert(false !== strpos($message, $reason), $template . ' is explained: ' . $message);
+        }
+        foreach (['', '  ', NotificationHelper::defaultWebhookTemplate(), '{"text": "{{message}}"}', '{"a":{"b":{"c":"{{to}}{{to}}"}}}'] as $template) {
+            list($saved, $message) = $save(['webhook_url' => $url, 'body_template' => $template]);
+            FsmtpTest::assertSame('yes', isset($saved['webhook']) ? $saved['webhook']['status'] : null, 'accepted: ' . $template . ' ' . $message);
+        }
+    });
+
+    FsmtpTest::case('editing the webhook does not switch it back on', function () use ($save, $channels) {
+        list($saved) = $save(['webhook_url' => '', 'body_template' => '{"a": 1}'], ['active_channel' => ['slack'], 'webhook' => $channels['webhook']]);
+        FsmtpTest::assertSame('{"a": 1}', $saved['webhook']['body_template'], 'saved');
+        FsmtpTest::assertSame(['slack'], $saved['active_channel'], 'still switched off');
+    });
+
+    FsmtpTest::case('a filter can replace the webhook body', function () use ($test, $byChannel) {
+        $filter = function ($body, $values) {
+            return ['was' => json_decode($body, true)['event'], 'to' => $values['to']];
+        };
+        add_filter('fluentsmtp_webhook_payload', $filter, 10, 2);
+        try {
+            $posted = $byChannel($test('webhook', [200, ''])['requests']);
+        } finally {
+            remove_filter('fluentsmtp_webhook_payload', $filter);
+        }
+        FsmtpTest::assertSame(['was' => 'test', 'to' => 'recipient@example.com'], $posted['webhook'], 'posted body');
     });
 
     // [route, URL, the URL that is saved, or a part of the refusal]

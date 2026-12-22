@@ -180,7 +180,7 @@ Manage FluentSMTP from the terminal, which matters most when the emails you need
 * <code>wp fluent-smtp prune-logs</code> - clean up old email logs
 
 == 🚀 Real-time Notifications on Email Failures via Slack, Teams, Telegram, Discord, Pushover and Webhooks 🚀 ==
-Connect Slack, Microsoft Teams, Telegram, Discord, Pushover or your own webhook (Zapier, Make, n8n, ntfy), as many as you want at once, and FluentSMTP messages you there the moment an email fails to send, so you find out before your customers do.
+Connect Slack, Microsoft Teams, Telegram, Discord, Pushover or your own webhook (Zapier, Make, n8n, ntfy, Google Chat, Mattermost) in the JSON format it expects, as many as you want at once, and FluentSMTP messages you there the moment an email fails to send, so you find out before your customers do.
 
 == 🚀 Security 🚀 ==
 FluentSMTP is built with security and scale in mind, and gives you several ways to keep your credentials and your sending safe.

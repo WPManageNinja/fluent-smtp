@@ -18,6 +18,7 @@
                     :channel_key="selectedChannel"
                     :channel_config="channelConfig"
                     @back="goBack"
+                    @saved="reloadSettings"
                 />
             </div>
         </template>
@@ -69,6 +70,7 @@ export default {
             }
             const channel = this.channels[this.selectedChannel] || {};
             return {
+                ...channel,
                 title: channel.title || this.selectedChannel,
                 logo: channel.logo || ''
             };

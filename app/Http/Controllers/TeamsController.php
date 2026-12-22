@@ -3,6 +3,7 @@
 namespace FluentMail\App\Http\Controllers;
 
 use FluentMail\App\Services\NotificationHelper;
+use FluentMail\Includes\Support\Arr;
 
 class TeamsController extends WebhookController
 {
@@ -18,8 +19,8 @@ class TeamsController extends WebhookController
         return parent::urlError($url);
     }
 
-    protected function sendTest($url)
+    protected function sendTest($settings)
     {
-        return NotificationHelper::sendTeamsMessage(NotificationHelper::getTestMessage(), $url, true);
+        return NotificationHelper::sendTeamsMessage(NotificationHelper::getTestMessage(), Arr::get($settings, 'webhook_url'), true);
     }
 }

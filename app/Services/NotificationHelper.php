@@ -9,6 +9,15 @@ use FluentMail\Includes\Support\Arr;
 
 class NotificationHelper
 {
+    /**
+     * What a webhook's body template can use. {{error}} is the reason alone, {{message}} is the whole alert as text for people.
+     */
+    const WEBHOOK_PLACEHOLDERS = [
+        'event', 'title', 'message', 'error', 'provider', 'sender_email', 'to', 'subject', 'site_title', 'site_url', 'logs_url', 'sent_at'
+    ];
+
+    const WEBHOOK_PLACEHOLDER_PATTERN = '/{{\s*([^{}]*?)\s*}}/';
+
     public static function getRemoteServerUrl()
     {
         if (defined('FLUENTSMTP_SERVER_REMOTE_SERVER_URL')) {
@@ -247,28 +256,38 @@ class NotificationHelper
     }
 
     /**
-     * @param array $payload The result of formatWebhookPayload().
-     * @param string $webhookUrl
+     * @param array $values The result of webhookValues() or webhookValuesForEmail().
+     * @param array $settings The channel's settings.
      * @param bool $blocking Whether to wait for the answer and report a refusal.
      * @return true|\WP_Error
      */
-    public static function sendWebhookMessage($payload, $webhookUrl, $blocking = false)
+    public static function sendWebhookMessage($values, $settings, $blocking = false)
     {
-        return self::postJson($webhookUrl, $payload, $blocking);
+        $template = Arr::get($settings, 'body_template') ?: self::defaultWebhookTemplate();
+
+        /**
+         * Filter the body before it is sent, for what a template cannot express.
+         *
+         * @param string $body The JSON body.
+         * @param array $values The value of each placeholder.
+         */
+        $body = apply_filters('fluentsmtp_webhook_payload', self::fillWebhookTemplate($template, $values), $values);
+
+        return self::postJson(Arr::get($settings, 'webhook_url'), $body, $blocking);
     }
 
     /**
      * Post an alert as JSON.
      *
      * @param string $url
-     * @param array $payload
+     * @param array|string $payload A string is JSON already.
      * @param bool $blocking Whether the answer matters. An alert ignores it, a test reports it.
      * @return true|\WP_Error
      */
     private static function postJson($url, $payload, $blocking)
     {
         $args = [
-            'body'                => wp_json_encode($payload),
+            'body'                => is_string($payload) ? $payload : wp_json_encode($payload),
             'headers'             => [
                 'Content-Type' => 'application/json',
             ],
@@ -687,6 +706,24 @@ class NotificationHelper
     }
 
     /**
+     * What an alert about an email says, as pairs of a label and a value.
+     *
+     * @param \FluentMail\App\Services\Mailer\BaseHandler $handler
+     * @param array $logData
+     * @return array
+     */
+    private static function alertFacts($handler, $logData)
+    {
+        return [
+            [__('Website URL:', 'fluent-smtp'), site_url()],
+            [__('Email Service:', 'fluent-smtp'), strtoupper($handler->getSetting('provider'))],
+            [__('To Email Address:', 'fluent-smtp'), Arr::get(self::recipients($logData), '0', '')],
+            [__('Email Subject:', 'fluent-smtp'), self::shorten(Arr::get($logData, 'subject'), 200)],
+            [__('Error Message:', 'fluent-smtp'), self::shorten(self::getErrorMessageFromResponse(self::unserialize(Arr::get($logData, 'response'))), 1000)]
+        ];
+    }
+
+    /**
      * The Teams message for a failed email: an Adaptive Card with a button to the log.
      *
      * @param \FluentMail\App\Services\Mailer\BaseHandler $handler
@@ -696,17 +733,9 @@ class NotificationHelper
      */
     public static function formatTeamsCard($handler, $logData = [], $viaFallback = false)
     {
-        $facts = [
-            [__('Website URL:', 'fluent-smtp'), site_url()],
-            [__('Email Service:', 'fluent-smtp'), strtoupper($handler->getSetting('provider'))],
-            [__('To Email Address:', 'fluent-smtp'), Arr::get(self::recipients($logData), '0', '')],
-            [__('Email Subject:', 'fluent-smtp'), self::shorten(Arr::get($logData, 'subject'), 200)],
-            [__('Error Message:', 'fluent-smtp'), self::shorten(self::getErrorMessageFromResponse(self::unserialize(Arr::get($logData, 'response'))), 1000)],
-        ];
-
         $body = [self::teamsText(self::getNotificationHeading($viaFallback), '', 'Large')];
 
-        foreach ($facts as $fact) {
+        foreach (self::alertFacts($handler, $logData) as $fact) {
             $body[] = self::teamsText($fact[1], $fact[0]);
         }
 
@@ -778,36 +807,112 @@ class NotificationHelper
     }
 
     /**
-     * What the webhook channel posts. Every event has the same keys, so a receiver can be set up from a test.
-     *
-     * Receivers depend on these keys. Add to them freely, but raise the version to rename or remove one.
+     * The value of each webhook placeholder for one alert. One that does not apply to the event is empty.
      *
      * @param string $event email_failed, email_sent_via_fallback, connection_failed or test.
      * @param string $title
-     * @param string $message The error, or the whole sentence when no email is involved.
-     * @param string $provider
-     * @param array $logData The failed email's log row.
+     * @param string $message
+     * @param array $values The other values.
      * @return array
      */
-    public static function formatWebhookPayload($event, $title, $message, $provider = '', $logData = [])
+    public static function webhookValues($event, $title, $message, $values = [])
     {
-        return [
-            'version'  => 1,
-            'event'    => $event,
-            'time'     => gmdate('c'),
-            'title'    => $title,
-            'message'  => $message,
-            'site'     => [
-                'name' => fluentMailSiteTitle(),
-                'url'  => site_url()
-            ],
-            'provider' => (string) $provider,
-            'email'    => [
-                'to'      => self::recipients($logData),
-                'subject' => (string) Arr::get($logData, 'subject', '')
-            ],
-            'logs_url' => self::getLogsUrl($event !== 'email_failed')
-        ];
+        return array_merge(array_fill_keys(self::WEBHOOK_PLACEHOLDERS, ''), [
+            'event'      => $event,
+            'title'      => $title,
+            // Chat apps read <users/all>, <!channel> and @channel as "ping everyone", and a subject can come from a visitor.
+            // A zero-width space stops that. {{subject}} and {{error}} stay exact.
+            'message'    => preg_replace('/<|(?<!\w)@/', "$0\u{200B}", $message),
+            'site_title' => fluentMailSiteTitle(),
+            'site_url'   => site_url(),
+            'logs_url'   => self::getLogsUrl($event !== 'email_failed'),
+            'sent_at'    => gmdate('c')
+        ], $values);
+    }
+
+    /**
+     * @param \FluentMail\App\Services\Mailer\BaseHandler $handler
+     * @param array $logData
+     * @param bool $viaFallback
+     * @return array
+     */
+    public static function webhookValuesForEmail($handler, $logData = [], $viaFallback = false)
+    {
+        $title = self::getNotificationHeading($viaFallback);
+        $lines = [$title];
+
+        foreach (self::alertFacts($handler, $logData) as $fact) {
+            $lines[] = implode(' ', $fact);
+        }
+
+        $lines[] = self::getLogsLinkLabel($viaFallback) . ': ' . self::getLogsUrl($viaFallback);
+
+        return self::webhookValues($viaFallback ? 'email_sent_via_fallback' : 'email_failed', $title, implode("\n", $lines), [
+            'error'        => self::getErrorMessageFromResponse(self::unserialize(Arr::get($logData, 'response'))),
+            'provider'     => $handler->getSetting('provider'),
+            'sender_email' => $handler->getSetting('sender_email'),
+            'to'           => implode(', ', self::recipients($logData)),
+            'subject'      => Arr::get($logData, 'subject', '')
+        ]);
+    }
+
+    /**
+     * The body a webhook gets until the admin changes it: one key for each placeholder.
+     *
+     * @return string
+     */
+    public static function defaultWebhookTemplate()
+    {
+        return "{\n" . implode(",\n", array_map(function ($name) {
+            return '    "' . $name . '": "{{' . $name . '}}"';
+        }, self::WEBHOOK_PLACEHOLDERS)) . "\n}";
+    }
+
+    /**
+     * Why this body template cannot be used, or '' when it can.
+     *
+     * @param string $template
+     * @return string
+     */
+    public static function webhookTemplateError($template)
+    {
+        preg_match_all(self::WEBHOOK_PLACEHOLDER_PATTERN, $template, $used);
+
+        $unknown = array_diff($used[1], self::WEBHOOK_PLACEHOLDERS);
+
+        if ($unknown) {
+            /* translators: %s: the unknown placeholder, for example {{name}} */
+            return sprintf(__('This placeholder does not exist: %s', 'fluent-smtp'), '{{' . reset($unknown) . '}}');
+        }
+
+        // With a quote as every value, a placeholder outside of a JSON string breaks the JSON here and not in an alert.
+        json_decode(self::fillWebhookTemplate($template, array_fill_keys(self::WEBHOOK_PLACEHOLDERS, '"')));
+
+        if (json_last_error()) {
+            return __('The request body is not valid JSON. Check the commas and brackets, and keep every placeholder inside double quotes.', 'fluent-smtp');
+        }
+
+        return '';
+    }
+
+    /**
+     * Put the values into a body template, escaped, so a quote or a line break in an error cannot break the JSON.
+     *
+     * @param string $template
+     * @param array $values
+     * @return string
+     */
+    private static function fillWebhookTemplate($template, $values)
+    {
+        return preg_replace_callback(self::WEBHOOK_PLACEHOLDER_PATTERN, function ($placeholder) use ($values) {
+            $value = json_encode(
+                (string) Arr::get($values, $placeholder[1], ''),
+                JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE
+            );
+
+            // The quotes around it are in the template.
+            return substr($value, 1, -1);
+        }, $template);
     }
 
     /**
