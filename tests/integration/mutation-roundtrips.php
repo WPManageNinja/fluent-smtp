@@ -1,7 +1,9 @@
 <?php
 
+use FluentMail\App\Hooks\Handlers\SchedulerHandler;
 use FluentMail\App\Models\Settings;
 use FluentMail\App\Services\ConnectionHealth;
+use FluentMail\App\Services\Mailer\Manager;
 use FluentMail\App\Services\NotificationHelper;
 use FluentMail\App\Services\SecretMasker;
 use FluentMail\Includes\Support\Arr;
@@ -757,6 +759,114 @@ return function () {
             FsmtpTest::assertSame('1//suite-legacy-refresh', Arr::get($reread, 'connections.' . $key . '.provider_settings.refresh_token'), 'refresh token after rewrite');
             FsmtpTest::assertSame('suite-client-secret', Arr::get($reread, 'connections.' . $key . '.provider_settings.client_secret'), 'client secret after rewrite');
 
+        });
+    });
+
+    FsmtpTest::case('every secret field a provider offers is in ENCRYPTED_FIELDS', function () {
+        $secretFields = array_merge(SecretMasker::SECRET_FIELDS, SecretMasker::WITHHELD_FIELDS);
+        $missing = [];
+
+        foreach (fluentMail(Manager::class)->getConfig('providers') as $provider => $config) {
+            $offered = array_intersect(array_keys(Arr::get($config, 'options', [])), $secretFields);
+            foreach (array_diff($offered, array_keys(Arr::get(SecretMasker::ENCRYPTED_FIELDS, $provider, []))) as $field) {
+                $missing[] = $provider . '.' . $field;
+            }
+        }
+
+        FsmtpTest::assertSame([], $missing, 'secret fields stored as plaintext');
+    });
+
+    /**
+     * What 2.5.0 left in wp_options for an SMTP2GO connection, alone or beside a
+     * SendGrid one: the SMTP2GO key is plaintext, and alone it also turned
+     * use_encrypt off.
+     */
+    $smtp2goBlob = function ($withSendGrid) use ($baseMisc) {
+        $smtp2go = 'smtp2go-' . FsmtpTest::uniq() . '@example.test';
+        $sendgrid = 'sendgrid-' . FsmtpTest::uniq() . '@example.test';
+        $connection = function ($provider, $sender, $apiKey) {
+            return [
+                'title'             => 'Suite ' . $provider,
+                'provider_settings' => [
+                    'provider'     => $provider,
+                    'sender_name'  => 'Suite Sender',
+                    'sender_email' => $sender,
+                    'key_store'    => 'db',
+                    'api_key'      => $apiKey,
+                ],
+            ];
+        };
+
+        $blob = [
+            'connections'     => [md5($smtp2go) => $connection('smtp2go', $smtp2go, 'api-suite-smtp2go')],
+            'mappings'        => [$smtp2go => md5($smtp2go)],
+            'misc'            => array_merge($baseMisc(md5($smtp2go)), ['log_saved_interval_days' => '']),
+            'use_encrypt'     => '',
+            'encrypt_version' => 2,
+            'test'            => '',
+        ];
+
+        if ($withSendGrid) {
+            $blob['connections'][md5($sendgrid)] = $connection('sendgrid', $sendgrid, fluentMailEncryptDecrypt('SG.suite-sendgrid', 'e'));
+            $blob['mappings'][$sendgrid] = md5($sendgrid);
+            $blob['use_encrypt'] = 'yes';
+            $blob['test'] = fluentMailEncryptDecrypt('test', 'e');
+        }
+
+        return [$blob, md5($smtp2go), md5($sendgrid)];
+    };
+
+    foreach (['alone' => false, 'beside SendGrid' => true] as $label => $withSendGrid) {
+        FsmtpTest::case('a plaintext SMTP2GO key from 2.5.0 reads intact and the daily job encrypts it: ' . $label, function () use (
+            $withOptionTransaction,
+            $smtp2goBlob,
+            $withSendGrid
+        ) {
+            $withOptionTransaction(function () use ($smtp2goBlob, $withSendGrid) {
+                list($blob, $smtp2goKey, $sendgridKey) = $smtp2goBlob($withSendGrid);
+                update_option('fluentmail-settings', $blob);
+                update_option('_fluent_smtp_notify_settings', ['enabled' => 'no', 'active_channel' => []]);
+
+                $assertReadable = function ($when) use ($smtp2goKey, $sendgridKey, $withSendGrid) {
+                    $read = fluentMailGetSettings([], false);
+                    FsmtpTest::assertSame('api-suite-smtp2go', Arr::get($read, 'connections.' . $smtp2goKey . '.provider_settings.api_key'), 'SMTP2GO key ' . $when);
+                    if ($withSendGrid) {
+                        FsmtpTest::assertSame('SG.suite-sendgrid', Arr::get($read, 'connections.' . $sendgridKey . '.provider_settings.api_key'), 'SendGrid key ' . $when);
+                    }
+                };
+
+                $assertReadable('before the upgrade');
+                (new SchedulerHandler())->handleScheduledJobs();
+
+                wp_cache_delete('fluentmail-settings', 'options');
+                $raw = get_option('fluentmail-settings');
+                FsmtpTest::assertSame(SecretMasker::ENCRYPT_VERSION, (int) Arr::get($raw, 'encrypt_version'), 'upgraded blob version');
+                FsmtpTest::assertSame('yes', Arr::get($raw, 'use_encrypt'), 'upgraded use_encrypt');
+                FsmtpTest::assert(strpos(serialize($raw), 'api-suite-smtp2go') === false, 'SMTP2GO key still plaintext after the upgrade');
+                $assertReadable('after the upgrade');
+
+                FsmtpTest::assertSame(false, (new Settings())->upgradeEncryption(), 'a current blob is not rewritten');
+            });
+        });
+    }
+
+    FsmtpTest::case('the encryption upgrade leaves the settings alone when the SALT keys have changed', function () use (
+        $withOptionTransaction,
+        $smtp2goBlob
+    ) {
+        $withOptionTransaction(function () use ($smtp2goBlob) {
+            list($blob, , $sendgridKey) = $smtp2goBlob(true);
+
+            // Ciphertext from other SALT keys: valid base64 that decrypts to nothing usable.
+            $foreign = base64_encode(str_repeat('x', 64));
+            $blob['connections'][$sendgridKey]['provider_settings']['api_key'] = $foreign;
+            $blob['test'] = $foreign;
+            update_option('fluentmail-settings', $blob);
+
+            FsmtpTest::assertSame(false, (new Settings())->upgradeEncryption(), 'upgrade result');
+
+            wp_cache_delete('fluentmail-settings', 'options');
+            FsmtpTest::assertSame($blob, get_option('fluentmail-settings'), 'stored settings');
         });
     });
 };

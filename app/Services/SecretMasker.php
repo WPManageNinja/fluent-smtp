@@ -101,8 +101,9 @@ class SecretMasker
      *
      * 1 - one credential per provider: SMTP password, API keys, OAuth client secret.
      * 2 - plus the Gmail and Outlook access/refresh tokens and the SES access key.
+     * 3 - plus the SMTP2GO API key, left out when that provider was added.
      */
-    const ENCRYPT_VERSION = 2;
+    const ENCRYPT_VERSION = 3;
 
     /**
      * The connection fields that are stored encrypted, per provider.
@@ -128,6 +129,7 @@ class SecretMasker
         'pepipost'    => ['api_key' => 1],
         'postmark'    => ['api_key' => 1],
         'elasticmail' => ['api_key' => 1],
+        'smtp2go'     => ['api_key' => 3],
         'gmail'       => ['client_secret' => 1, 'access_token' => 2, 'refresh_token' => 2],
         'outlook'     => ['client_secret' => 1, 'access_token' => 2, 'refresh_token' => 2],
         'tosend'      => ['api_key' => 1],

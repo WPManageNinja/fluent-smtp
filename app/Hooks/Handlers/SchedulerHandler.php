@@ -32,6 +32,7 @@ class SchedulerHandler
     {
         $this->deleteOldEmails();
         $this->sendDailyDigest();
+        (new Settings())->upgradeEncryption();
         $this->checkConnectionHealth();
     }
 

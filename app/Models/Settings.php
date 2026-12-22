@@ -3,6 +3,7 @@
 namespace FluentMail\App\Models;
 
 use FluentMail\Includes\Support\Arr;
+use FluentMail\App\Services\SecretMasker;
 use FluentMail\App\Services\ConnectionHealth;
 use FluentMail\App\Services\Mailer\Manager;
 use FluentMail\App\Models\Traits\SendTestEmailTrait;
@@ -127,6 +128,36 @@ class Settings
     public function saveGlobalSettings($data)
     {
         return fluentMailSetSettings($data);
+    }
+
+    /**
+     * Save settings stored under an older ENCRYPT_VERSION once more, so a field
+     * added to ENCRYPTED_FIELDS since then does not stay plaintext until an admin
+     * happens to save something.
+     *
+     * Not when the stored test value fails to decrypt. The SALT keys have changed
+     * then, every secret reads as false, and saving would replace the ciphertext
+     * with that and hide the admin notice about it.
+     *
+     * @return bool whether the settings were rewritten
+     */
+    public function upgradeEncryption()
+    {
+        $stored = get_option($this->optionName);
+
+        if (!is_array($stored) || empty($stored['connections'])) {
+            return false;
+        }
+
+        if ((int) Arr::get($stored, 'encrypt_version', 1) >= SecretMasker::ENCRYPT_VERSION) {
+            return false;
+        }
+
+        if (!empty($stored['use_encrypt']) && fluentMailEncryptDecrypt(Arr::get($stored, 'test'), 'd') !== 'test') {
+            return false;
+        }
+
+        return fluentMailSetSettings(fluentMailGetSettings([], false));
     }
 
     public function delete($key)
