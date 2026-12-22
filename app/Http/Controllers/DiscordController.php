@@ -24,7 +24,7 @@ class DiscordController extends Controller
 
         // validate the webhook URL
         $webhookUrl = Arr::get($formData, 'webhook_url');
-        if (!filter_var($webhookUrl, FILTER_VALIDATE_URL)) {
+        if (!NotificationHelper::isAllowedWebhook($webhookUrl)) {
             return $this->sendError([
                 'message' => __('Please provide a valid webhook URL.', 'fluent-smtp')
             ], 422);

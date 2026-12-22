@@ -525,8 +525,8 @@ return function () {
         });
 
         try {
-            NotificationHelper::sendSlackMessage('suite message', 'https://hooks.slack.test/services/suite', true);
-            NotificationHelper::sendDiscordMessage('suite message', 'https://discord.test/api/webhooks/suite', true);
+            NotificationHelper::sendSlackMessage('suite message', 'https://hooks.slack.com/services/T/B/suite', true);
+            NotificationHelper::sendDiscordMessage('suite message', 'https://discord.com/api/webhooks/1/suite', true);
             NotificationHelper::sendFailedNotificationTele(['site' => 'suite']);
             NotificationHelper::issueTelegramPinCode(['site' => 'suite']);
             (new ToSendHandler())->getAccountInfo('suite-api-key');

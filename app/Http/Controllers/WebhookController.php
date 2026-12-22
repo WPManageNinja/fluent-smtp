@@ -91,15 +91,15 @@ class WebhookController extends Controller
     /**
      * Why this URL cannot be used, or '' when it can.
      *
-     * An alert carries recipients and subjects, so plain http is refused. WordPress refuses private addresses, here and again on every send.
+     * An alert carries recipients and subjects, so plain http and local addresses are refused, here and again on every send.
      *
      * @param string $url
      * @return string
      */
     protected function urlError($url)
     {
-        if (stripos($url, 'https://') !== 0 || !wp_http_validate_url($url)) {
-            return __('Enter a public address that starts with https://.', 'fluent-smtp');
+        if (!NotificationHelper::isAllowedWebhook($url)) {
+            return __('Enter a public address that starts with https://. Local and private network addresses are not allowed.', 'fluent-smtp');
         }
 
         return '';

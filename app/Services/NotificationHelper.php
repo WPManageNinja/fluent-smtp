@@ -243,7 +243,7 @@ class NotificationHelper
             $message = self::teamsCard([self::teamsText($message)]);
         }
 
-        return self::postJson($webhookUrl, $message, $blocking, true);
+        return self::postJson($webhookUrl, $message, $blocking);
     }
 
     /**
@@ -254,7 +254,7 @@ class NotificationHelper
      */
     public static function sendWebhookMessage($payload, $webhookUrl, $blocking = false)
     {
-        return self::postJson($webhookUrl, $payload, $blocking, true);
+        return self::postJson($webhookUrl, $payload, $blocking);
     }
 
     /**
@@ -263,25 +263,28 @@ class NotificationHelper
      * @param string $url
      * @param array $payload
      * @param bool $blocking Whether the answer matters. An alert ignores it, a test reports it.
-     * @param bool $anyHost Whether the admin chose the host. Private addresses and redirects are then refused, and the answer's text is not shown.
      * @return true|\WP_Error
      */
-    private static function postJson($url, $payload, $blocking, $anyHost = false)
+    private static function postJson($url, $payload, $blocking)
     {
         $args = [
-            'body'        => wp_json_encode($payload),
-            'headers'     => [
+            'body'                => wp_json_encode($payload),
+            'headers'             => [
                 'Content-Type' => 'application/json',
             ],
             // Long enough for a far-away server's TLS handshake. An alert still being sent at the limit is lost.
-            'timeout'     => $blocking ? 30 : 5,
-            'redirection' => $anyHost ? 0 : 5,
-            'blocking'    => $blocking,
-            'sslverify'   => true,
-            'data_format' => 'body',
+            'timeout'             => $blocking ? 30 : 5,
+            // A redirect could lead to an address that was not checked.
+            'redirection'         => 0,
+            'blocking'            => $blocking,
+            'sslverify'           => true,
+            'data_format'         => 'body',
+            'limit_response_size' => 10 * KB_IN_BYTES,
         ];
 
-        $response = $anyHost ? wp_safe_remote_post($url, $args) : wp_remote_post($url, $args);
+        $isService = self::isAlertService($url);
+
+        $response = $isService ? wp_remote_post($url, $args) : self::postToPublicAddress($url, $args);
 
         if (is_wp_error($response)) {
             return $response;
@@ -300,11 +303,161 @@ class NotificationHelper
         /* translators: %d: HTTP status code */
         $error = sprintf(__('The message was not accepted (HTTP %d).', 'fluent-smtp'), $code);
 
-        if (!$anyHost) {
+        // Slack and Discord say what is wrong. The words of a server we do not know stay out of the admin.
+        if ($isService) {
             $error .= ' ' . self::shorten(wp_strip_all_tags(wp_remote_retrieve_body($response)), 200);
         }
 
         return new \WP_Error('alert_not_accepted', trim($error));
+    }
+
+    /**
+     * Whether alerts may be posted to this URL: Slack, Discord, or any https:// address on the public internet.
+     *
+     * @param string $url
+     * @return bool
+     */
+    public static function isAllowedWebhook($url)
+    {
+        return self::isAlertService($url) || self::publicAddress($url) !== '';
+    }
+
+    /**
+     * Slack's and Discord's own hosts, which need no address check.
+     */
+    private static function isAlertService($url)
+    {
+        return (bool) preg_match('#^https://(hooks\.slack(-gov)?\.com|((ptb|canary)\.)?discord(app)?\.com)/#i', (string) $url);
+    }
+
+    /**
+     * Post to a host the admin chose, but only to a public address.
+     *
+     * The name is looked up once and the connection is held to that answer. With a
+     * second lookup, a name could be public for the check and local for the request.
+     *
+     * @param string $url
+     * @param array $args
+     * @return array|\WP_Error
+     */
+    private static function postToPublicAddress($url, $args)
+    {
+        $ip = self::publicAddress($url);
+
+        if ($ip === '') {
+            return new \WP_Error(
+                'alert_address_refused',
+                __('Nothing was sent. The webhook does not lead to a public https:// address.', 'fluent-smtp')
+            );
+        }
+
+        return self::postToAddress($url, $args, $ip);
+    }
+
+    /**
+     * Post with the connection held to one address. TLS still checks the certificate against the URL's host.
+     *
+     * A server without cURL has no hold, and that certificate check is what keeps the message from a local address.
+     *
+     * @param string $url
+     * @param array $args
+     * @param string $ip
+     * @return array|\WP_Error
+     */
+    private static function postToAddress($url, $args, $ip)
+    {
+        $host = wp_parse_url($url, PHP_URL_HOST);
+        $port = wp_parse_url($url, PHP_URL_PORT) ?: 443;
+
+        $holdCurl = function ($handle) use ($host, $port, $ip) {
+            curl_setopt($handle, CURLOPT_RESOLVE, [$host . ':' . $port . ':' . $ip]);
+        };
+
+        add_action('http_api_curl', $holdCurl, PHP_INT_MAX);
+
+        try {
+            return wp_remote_post($url, $args);
+        } finally {
+            remove_action('http_api_curl', $holdCurl, PHP_INT_MAX);
+        }
+    }
+
+    /**
+     * The public IPv4 address behind an https:// URL, or '' when any of its addresses is not public.
+     *
+     * Stricter than wp_http_validate_url(), which trusts the site's own host, lets a
+     * filter allow local addresses, and in a WordPress without its later security fixes
+     * misses ranges such as 169.254.0.0/16, where cloud servers keep their credentials.
+     *
+     * @param string $url
+     * @return string
+     */
+    private static function publicAddress($url)
+    {
+        if (stripos((string) $url, 'https://') !== 0 || !wp_http_validate_url($url)) {
+            return '';
+        }
+
+        $host = (string) wp_parse_url($url, PHP_URL_HOST);
+
+        if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+            return self::isPublicIp($host) ? $host : '';
+        }
+
+        // A full domain name. This leaves out "localhost" and the other ways to write an IP address, such as 2130706433 and 0x7f.1.
+        if (!preg_match('/^([a-z0-9_-]+\.)+[a-z][a-z0-9-]*$/i', $host)) {
+            return '';
+        }
+
+        $ips = gethostbynamel($host) ?: [];
+
+        foreach ($ips as $ip) {
+            if (!self::isPublicIp($ip)) {
+                return '';
+            }
+        }
+
+        return $ips ? $ips[0] : '';
+    }
+
+    /**
+     * Whether an IPv4 address is on the public internet, by IANA's list of special-purpose ranges.
+     *
+     * @param string $ip
+     * @return bool
+     */
+    private static function isPublicIp($ip)
+    {
+        $notPublic = [
+            '0.0.0.0'      => 8,  // this network
+            '10.0.0.0'     => 8,  // private
+            '100.64.0.0'   => 10, // shared by providers
+            '127.0.0.0'    => 8,  // this server
+            '169.254.0.0'  => 16, // link-local, cloud metadata
+            '172.16.0.0'   => 12, // private
+            '192.0.0.0'    => 24, // protocol assignments
+            '192.0.2.0'    => 24, // documentation
+            '192.88.99.0'  => 24, // 6to4 relays
+            '192.168.0.0'  => 16, // private
+            '198.18.0.0'   => 15, // benchmarking
+            '198.51.100.0' => 24, // documentation
+            '203.0.113.0'  => 24, // documentation
+            '224.0.0.0'    => 3,  // multicast, reserved, broadcast
+        ];
+
+        $address = ip2long($ip);
+
+        if ($address === false) {
+            return false;
+        }
+
+        foreach ($notPublic as $range => $bits) {
+            if ((($address ^ ip2long($range)) >> (32 - $bits)) === 0) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public static function sendPushoverMessage($message, $apiToken, $userKey, $blocking = false, $priority = 1, $title = '')
