@@ -75,7 +75,9 @@ class LoggerController extends Controller
 
             return $this->sendError([
                 'message' => $response->get_error_message(),
-                'errors' => $response->get_error_data()
+                'errors' => $response->get_error_data(),
+                // The send was tried, which ends the automatic retries of this email.
+                'next_retry' => ''
             ], $response->get_error_code());
         };
 
@@ -91,13 +93,20 @@ class LoggerController extends Controller
                 $request->get('recipients')
             );
 
+            $log = $request->get('type') === 'retry' ? $logger->find($request->get('id')) : null;
+
+            // The page still showed it as failed.
+            if ($log && $log['status'] === Logger::STATUS_SENT) {
+                throw new \Exception(esc_html__('This email was sent in the meantime. Reload the log to see it.', 'fluent-smtp'), 409);
+            }
+
             $resentEmail = $logger->resendEmailFromLog(
                 $request->get('id'),
                 $request->get('type'),
                 $recipients
             );
 
-            if ($resentEmail) {
+            if ($resentEmail && $resentEmail['resend_succeeded']) {
                 $message = __('Email sent successfully.', 'fluent-smtp');
 
                 if (!empty($recipients)) {
@@ -392,18 +401,28 @@ class LoggerController extends Controller
         $this->verify();
         $logIds = $request->get('log_ids', []);
 
-        $failedCount = 0;
-        $this->app->addAction('wp_mail_failed', function($response) use (&$failedCount) {
-            $failedCount++;
-        });
+        // A long list takes a while, and an automatic retry can send one of these before its turn.
+        $failedAtStart = [];
+        foreach ($logIds as $logId) {
+            $log = $logger->find($logId);
+            $failedAtStart[$logId] = $log && $log['status'] === Logger::STATUS_FAILED;
+        }
 
+        $failedCount = 0;
         $failedInitiated = 0;
         $successCount = 0;
         $withoutAttachments = 0;
         foreach ($logIds as $logId) {
             try {
+                if ($failedAtStart[$logId] && ($log = $logger->find($logId)) && $log['status'] === Logger::STATUS_SENT) {
+                    continue;
+                }
+
                 $email = $logger->resendEmailFromLog($logId, 'check_realtime');
                 $successCount++;
+                if (empty($email['resend_succeeded'])) {
+                    $failedCount++;
+                }
                 if (!empty($email['skipped_attachments']) && !empty($email['resend_succeeded'])) {
                     $withoutAttachments++;
                 }

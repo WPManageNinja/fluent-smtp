@@ -149,6 +149,11 @@ class Settings
             return false;
         }
 
+        // Without it nothing is encrypted, and the settings would still be marked as done.
+        if (!extension_loaded('openssl')) {
+            return false;
+        }
+
         if ((int) Arr::get($stored, 'encrypt_version', 1) >= SecretMasker::ENCRYPT_VERSION) {
             return false;
         }

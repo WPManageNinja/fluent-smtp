@@ -23,6 +23,7 @@ return function () {
             public $results;
             public $sent = [];
             public $alerts = [];
+            public $alertsGoOut = true;
 
             public function __construct($results)
             {
@@ -45,6 +46,7 @@ return function () {
             protected function alert($row, $message, $viaFallback = false)
             {
                 $this->alerts[] = ($viaFallback ? 'fallback: ' : '') . $message;
+                return $this->alertsGoOut;
             }
 
             protected function isSimulating()
@@ -68,6 +70,7 @@ return function () {
             'cron'                          => ['version' => 2],
             '_fsmtp_last_notification_sent' => 1,
             '_fluent_smtp_notify_settings'  => ['active_channel' => []],
+            AutoRetry::FROM_OPTION          => 0,
         ];
         $filters = [];
         foreach (array_keys($options) as $name) {
@@ -223,7 +226,8 @@ return function () {
                 $options['cron'] = ['version' => 2];
                 $service->run();
                 $near(time() + $gap, $row($id)['extra']['retry_at'], 'due after try ' . ($index + 1));
-                $near(time() + $gap, $planned($options)[0], 'planned run after try ' . ($index + 1));
+                // Never later than the check for a try that stopped in the middle.
+                $near(time() + min($gap, AutoRetry::INTERRUPTED_AFTER), $planned($options)[0], 'planned run after try ' . ($index + 1));
             }
 
             $makeDue($id);
@@ -234,7 +238,7 @@ return function () {
             FsmtpTest::assertSame(false, isset($row($id)['extra']['retry_at']), 'the row still waits');
             FsmtpTest::assertSame(3, $row($id)['extra']['auto_retry']['tries'], 'recorded tries');
             FsmtpTest::assertSame('sendgrid', $row($id)['extra']['provider'], 'the rest of extra');
-            FsmtpTest::assertSame([], $planned($options), 'planned runs');
+            $near(time() + AutoRetry::INTERRUPTED_AFTER, $planned($options)[0], 'the run in case this one had stopped in the middle');
             FsmtpTest::assertSame(1, count($service->alerts), 'alerts');
             FsmtpTest::assert(strpos($service->alerts[0], '2 more times. suite: refused again') !== false, 'alert: ' . $service->alerts[0]);
         });
@@ -251,7 +255,7 @@ return function () {
 
             FsmtpTest::assertSame([$id], $service->sent, 'sends');
             FsmtpTest::assertSame([], $service->alerts, 'alerts');
-            FsmtpTest::assertSame(['tries' => 1], $row($id)['extra']['auto_retry'], 'recorded state');
+            FsmtpTest::assertSame(['tries' => 1, 'files' => ''], $row($id)['extra']['auto_retry'], 'recorded state');
             FsmtpTest::assertSame(false, isset($row($id)['extra']['retry_at']), 'the row still waits');
         });
     });
@@ -284,6 +288,7 @@ return function () {
 
     $stopped = [
         'whose last try was interrupted' => [['auto_retry' => ['tries' => 1, 'running' => 1]], [], [], 'was interrupted'],
+        'from five days ago, when cron did not run since' => [['auto_retry' => ['tries' => 0]], ['created_at' => wp_date('Y-m-d H:i:s', time() - 5 * DAY_IN_SECONDS)], [], 'did not run in time'],
         'from more than a day ago'       => [['auto_retry' => ['tries' => 0]], ['created_at' => wp_date('Y-m-d H:i:s', time() - 25 * HOUR_IN_SECONDS)], [], 'did not run in time'],
         'whose attachment is gone'       => [['auto_retry' => ['tries' => 0]], ['attachments' => serialize([[$missing, 'a.pdf', 'a.pdf', 'base64', 'application/pdf', false, 'attachment', 0]])], [], 'no longer on the server'],
         'after the setting was turned off' => [['auto_retry' => ['tries' => 0]], [], ['auto_retry' => 'no'], 'was turned off'],
@@ -291,8 +296,9 @@ return function () {
     foreach ($stopped as $label => $case) {
         FsmtpTest::case('an email ' . $label . ' is not sent, and its alert goes out', function () use ($with, $insert, $retrier, $row, $case) {
             list($extra, $columns, $misc, $text) = $case;
-            $with(function ($table) use ($insert, $retrier, $row, $extra, $columns, $text) {
+            $with(function ($table, &$options) use ($insert, $retrier, $row, $extra, $columns, $text) {
                 $id = $insert($table, array_merge($extra, ['retry_at' => time() - 1]), $columns);
+                $options[AutoRetry::FROM_OPTION] = 1;
                 $service = $retrier();
                 $service->run();
                 $service->run();
@@ -350,6 +356,286 @@ return function () {
             FsmtpTest::assertSame(0, $row($ids[4])['extra']['auto_retry']['tries'], 'tries of an email that was left');
             $near(time() + 300, $planned($options)[0], 'planned run');
         });
+    });
+
+    FsmtpTest::case('three last tries that fail also leave the other emails for a later run, refused emails do not', function () use ($with, $insert, $retrier, $makeDue) {
+        $oneTry = function () {
+            return [60];
+        };
+        add_filter('fluentsmtp_auto_retry_delays', $oneTry);
+        try {
+            foreach (['' => 3, BaseHandler::REFUSED => 5] as $reason => $expected) {
+                $with(function ($table) use ($insert, $retrier, $makeDue, $reason, $expected) {
+                    $service = $retrier(array_fill(0, 5, ['no_retry' => $reason]));
+                    for ($i = 0; $i < 5; $i++) {
+                        $service->queue($id = $insert($table));
+                        $makeDue($id);
+                    }
+                    $service->run();
+                    FsmtpTest::assertSame($expected, count($service->sent), 'tries with reason "' . $reason . '"');
+                });
+            }
+        } finally {
+            remove_filter('fluentsmtp_auto_retry_delays', $oneTry);
+        }
+    });
+
+    FsmtpTest::case('an alert that did not go out is sent after the next failure', function () use ($with, $insert, $retrier, $makeDue) {
+        $with(function ($table) use ($insert, $retrier, $makeDue) {
+            $service = $retrier();
+            $service->queue($id = $insert($table));
+            $service->alertsGoOut = false;
+            $makeDue($id);
+            $service->run();
+            $service->alertsGoOut = true;
+            $makeDue($id);
+            $service->run();
+            $makeDue($id);
+            $service->run();
+            FsmtpTest::assertSame(2, count($service->alerts), 'alerts: one that was held back, one that went out');
+        });
+    });
+
+    FsmtpTest::case('an email is not queued when its run cannot be planned, so its alert goes out', function () use ($with, $insert, $retrier, $row) {
+        $with(function ($table) use ($insert, $retrier, $row) {
+            add_filter('pre_schedule_event', '__return_false', PHP_INT_MAX);
+            try {
+                $id = $insert($table);
+                FsmtpTest::assertSame(false, $retrier()->queue($id), 'queued');
+                FsmtpTest::assertSame(false, isset($row($id)['extra']['retry_at']), 'the row waits');
+            } finally {
+                remove_filter('pre_schedule_event', '__return_false', PHP_INT_MAX);
+            }
+        });
+    });
+
+    FsmtpTest::case('a possible delivery that only the send knows of keeps the email out of the queue', function () use ($with, $insert, $retrier) {
+        $with(function ($table) use ($insert, $retrier) {
+            FsmtpTest::assertSame(false, $retrier()->queue($insert($table), ['extra' => serialize(['no_retry' => BaseHandler::MAYBE_ACCEPTED])]), 'queued');
+        });
+    });
+
+    FsmtpTest::case('a run does not touch the log until an email was queued, then reads from there', function () use ($with, $insert, $retrier) {
+        $with(function ($table, &$options) use ($insert, $retrier) {
+            $queries = [];
+            $note = function ($query) use (&$queries) {
+                if (strpos($query, 'email_logs') !== false || strpos($query, 'retry_at') !== false) {
+                    $queries[] = $query;
+                }
+                return $query;
+            };
+            add_filter('query', $note);
+            try {
+                $retrier()->run();
+                FsmtpTest::assertSame([], $queries, 'queries before any email was queued');
+            } finally {
+                remove_filter('query', $note);
+            }
+
+            $id = $insert($table, [], ['id' => 5000]);
+            $retrier()->queue($id);
+            FsmtpTest::assertSame(5000 - AutoRetry::LOOK_BACK, $options[AutoRetry::FROM_OPTION], 'where the next run starts');
+            $retrier()->queue($insert($table, [], ['id' => 5001]));
+            FsmtpTest::assertSame(5000 - AutoRetry::LOOK_BACK, $options[AutoRetry::FROM_OPTION], 'a later email does not move it');
+        });
+    });
+
+    FsmtpTest::case('only the daily task moves the start of the search up, and never past an email that waits', function () use ($with, $insert, $retrier) {
+        $with(function ($table, &$options) use ($insert, $retrier) {
+            $options[AutoRetry::FROM_OPTION] = 1;
+            // Another run is sending the first one at this moment.
+            $id = $insert($table, ['auto_retry' => ['tries' => 1, 'running' => 1], 'retry_at' => time() + 600], ['id' => 1000]);
+            $insert($table, [], ['id' => 5000]);
+
+            $retrier()->run();
+            FsmtpTest::assertSame(1, $options[AutoRetry::FROM_OPTION], 'after a normal run');
+            $retrier()->run(true);
+            FsmtpTest::assertSame(1000 - AutoRetry::LOOK_BACK, $options[AutoRetry::FROM_OPTION], 'after a daily run while an email waits');
+
+            (new Logger())->updateLog(['status' => 'sent'], ['id' => $id]);
+            $retrier()->run(true);
+            FsmtpTest::assertSame(5000 - AutoRetry::LOOK_BACK, $options[AutoRetry::FROM_OPTION], 'after a daily run while none waits');
+        });
+    });
+
+    FsmtpTest::case('a try that another run has taken since the list was read still counts as waiting', function () use ($with, $insert) {
+        $with(function ($table) use ($insert) {
+            $service = new class extends AutoRetry {
+                public function retryNow($id)
+                {
+                    return $this->retry($id);
+                }
+            };
+            $dueAt = time() + 600;
+            FsmtpTest::assertSame($dueAt, $service->retryNow($insert($table, ['auto_retry' => ['tries' => 1, 'running' => 1], 'retry_at' => $dueAt])), 'when it is due');
+        });
+    });
+
+    FsmtpTest::case('a logged header with the word retry_at is not taken for a waiting email', function () use ($with, $insert) {
+        $with(function ($table) use ($insert) {
+            $insert($table, ['custom_headers' => [['key' => 'X-Job', 'value' => 'retry_at'], ['key' => 'X-Other', 'value' => '"retry_at";i:5;']]]);
+            $waits = $insert($table, ['retry_at' => 123]);
+            FsmtpTest::assertSame([$waits => 123], (new Logger())->waitingForRetry(0), 'waiting');
+        });
+    });
+
+    FsmtpTest::case('a listener that breaks the alert does not break the retries', function () use ($with, $insert, $row) {
+        $with(function ($table, &$options) use ($insert, $row) {
+            $options['_fluent_smtp_notify_settings'] = ['active_channel' => ['webhook'], 'webhook' => ['status' => 'yes', 'webhook_url' => 'https://93.184.216.34/webhook']];
+            $service = new class extends AutoRetry {
+                public function alertNow($row)
+                {
+                    return $this->alert($row, 'suite');
+                }
+            };
+            $calls = 0;
+            $throw = function () use (&$calls) {
+                $calls++;
+                throw new \Exception('suite: broken payload filter');
+            };
+            add_filter('fluentsmtp_webhook_payload', $throw);
+            try {
+                FsmtpTest::assertSame(false, $service->alertNow($row($insert($table))), 'the alert went out');
+            } finally {
+                remove_filter('fluentsmtp_webhook_payload', $throw);
+            }
+            FsmtpTest::assertSame(1, $calls, 'calls of the filter');
+        });
+    });
+
+    FsmtpTest::case('an attachment that was replaced since is not sent to the wrong customer', function () use ($with, $insert, $retrier, $makeDue) {
+        $path = get_temp_dir() . FsmtpTest::uniq('suite-invoice') . '.txt';
+        try {
+            foreach (['invoice of customer A' => 1, 'invoice of customer B' => 0] as $laterContent => $sends) {
+                file_put_contents($path, 'invoice of customer A');
+                $with(function ($table) use ($insert, $retrier, $makeDue, $path, $laterContent, $sends) {
+                    $id = $insert($table, [], ['attachments' => serialize([[$path, 'invoice.txt', 'invoice.txt', 'base64', 'text/plain', false, 'attachment', 0]])]);
+                    $service = $retrier([['sent' => true]]);
+                    FsmtpTest::assertSame(true, $service->queue($id), 'queued');
+                    file_put_contents($path, $laterContent);
+                    $makeDue($id);
+                    $service->run();
+                    FsmtpTest::assertSame($sends, count($service->sent), 'sends with "' . $laterContent . '" in the file');
+                    FsmtpTest::assertSame(1 - $sends, count($service->alerts), 'alerts');
+                });
+            }
+        } finally {
+            @unlink($path);
+        }
+    });
+
+    FsmtpTest::case('a retry by hand ends the automatic ones, and waits when one of them is sending', function () use ($with, $insert, $retrier, $row) {
+        FsmtpTest::assertMailSimulationActive();
+        $with(function ($table) use ($insert, $retrier, $row) {
+            $id = $insert($table);
+            $retrier()->queue($id);
+            $during = null;
+            $look = function () use (&$during, $row, $id) {
+                $during = $row($id)['extra'];
+            };
+            // Stopped without an error, as a plugin can.
+            add_filter('pre_wp_mail', $stop = function () use ($look) {
+                $look();
+                return false;
+            }, PHP_INT_MAX);
+            try {
+                $email = (new Logger())->resendEmailFromLog($id, 'retry');
+            } finally {
+                remove_filter('pre_wp_mail', $stop, PHP_INT_MAX);
+            }
+            FsmtpTest::assertSame(false, isset($during['retry_at']), 'the row still waited while the email was sent by hand');
+            FsmtpTest::assertSame(false, $email['resend_succeeded'], 'succeeded');
+            FsmtpTest::assertSame('failed', $row($id)['status'], 'status after a retry that sent nothing');
+
+            $state = ['auto_retry' => ['tries' => 1, 'running' => 1], 'retry_at' => time() + 600];
+            $sending = $insert($table, $state);
+            $refused = '';
+            try {
+                (new Logger())->resendEmailFromLog($sending, 'check_realtime');
+            } catch (\Exception $e) {
+                $refused = $e->getCode();
+            }
+            FsmtpTest::assertSame(409, $refused, 'a retry by hand while the automatic one is sending');
+            FsmtpTest::assertSame('failed', $row($sending)['status'], 'status');
+
+            // An automatic retry that never came back does not block it.
+            $interrupted = $insert($table, array_merge($state, ['retry_at' => time() - 1]));
+            (new Logger())->resendEmailFromLog($interrupted, 'retry');
+            FsmtpTest::assertSame('sent', $row($interrupted)['status'], 'status after an interrupted automatic retry');
+        });
+    });
+
+    FsmtpTest::case('an attachment that changes while the first connection fails does not go out through the fallback', function () use ($with, $insert, $retrier, $row) {
+        $path = get_temp_dir() . FsmtpTest::uniq('suite-invoice') . '.txt';
+        file_put_contents($path, 'invoice of customer A');
+        try {
+            $with(function ($table) use ($insert, $retrier, $row, $path) {
+                $id = $insert($table, [], ['attachments' => serialize([[$path, 'invoice.txt', 'invoice.txt', 'base64', 'text/plain', false, 'attachment', 0]])]);
+                FsmtpTest::assertSame(true, $retrier()->queue($id), 'queued');
+                $service = new class extends AutoRetry {
+                    public function sendNow($row)
+                    {
+                        return $this->send($row);
+                    }
+                };
+                foreach (['invoice of customer A' => 2, 'invoice of customer B' => 1] as $laterContent => $expected) {
+                    $sends = 0;
+                    $fail = function () use (&$sends, $path, $laterContent) {
+                        $sends++;
+                        file_put_contents($path, $laterContent);
+                        return false;
+                    };
+                    add_filter('pre_wp_mail', $fail, PHP_INT_MAX);
+                    try {
+                        $result = $service->sendNow($row($id));
+                    } finally {
+                        remove_filter('pre_wp_mail', $fail, PHP_INT_MAX);
+                    }
+                    FsmtpTest::assertSame($expected, $sends, 'connections tried with "' . $laterContent . '" in the file');
+                    FsmtpTest::assertSame(false, $result['sent'], 'sent');
+                }
+            }, ['fallback_connection' => 'b']);
+        } finally {
+            @unlink($path);
+        }
+    });
+
+    FsmtpTest::case('an email that a listener sends does not hide a possible delivery', function () use ($with, $insert, $row) {
+        $with(function ($table) use ($insert, $row) {
+            $service = new class extends AutoRetry {
+                public $senders = 0;
+
+                public function sendNow($row)
+                {
+                    return $this->send($row);
+                }
+            };
+            $noRetry = new ReflectionProperty(BaseHandler::class, 'lastNoRetry');
+            $noRetry->setAccessible(true);
+            $fail = function () use ($noRetry, $service) {
+                $service->senders++;
+                // Another email fails first, sent by a wp_mail filter.
+                $noRetry->setValue(null, '');
+                do_action('wp_mail_failed', new WP_Error('wp_mail_failed', 'suite: the other email'));
+                $noRetry->setValue(null, BaseHandler::MAYBE_ACCEPTED);
+                do_action('wp_mail_failed', new WP_Error('wp_mail_failed', 'suite: no answer'));
+                return false;
+            };
+            // What a successful email of another plugin does to the last result.
+            $listener = function () {
+                BaseHandler::forgetLastFailure();
+            };
+            add_filter('pre_wp_mail', $fail, PHP_INT_MAX);
+            add_action('wp_mail_failed', $listener);
+            try {
+                $result = $service->sendNow($row($insert($table)));
+            } finally {
+                remove_filter('pre_wp_mail', $fail, PHP_INT_MAX);
+                remove_action('wp_mail_failed', $listener);
+            }
+            FsmtpTest::assertSame(1, $service->senders, 'the fallback connection was tried too');
+            FsmtpTest::assertSame(['sent' => false, 'via_fallback' => false, 'no_retry' => BaseHandler::MAYBE_ACCEPTED, 'error' => 'suite: no answer'], $result, 'result');
+        }, ['fallback_connection' => 'b']);
     });
 
     FsmtpTest::case('the failure alert waits for a queued email, and goes out at once for any other', function () use ($with, $insert) {
@@ -440,6 +726,90 @@ return function () {
             FsmtpTest::assertSame(false, $method->invoke(null, $message, 422), $message);
         }
         FsmtpTest::assertSame(true, $method->invoke(null, 'Gateway Timeout', 504), '504');
+
+        // The codes and data the providers give instead of WordPress's own message.
+        $codes = [
+            'a success without the message ID'      => [true, 'Mailgun API Error', 200, null],
+            'toSend, connection reset'              => [true, 'cURL request failed', 'curl_56', null],
+            'toSend, no connection in time'         => [false, 'Connection timed out after 10001 milliseconds', 'curl_28', null],
+            'toSend, host not found'                => [false, 'Could not resolve host: api.example.test', 'curl_6', null],
+            'Amazon SES, connection reset'          => [true, 'SimpleEmailService::sendRawEmail(): 56 Failure when receiving data from the peer', 'ses_transport_error', ['curl' => true, 'code' => 56]],
+            'Amazon SES, connection refused'        => [false, 'SimpleEmailService::sendRawEmail(): 7 refused', 'ses_transport_error', ['curl' => true, 'code' => 7]],
+            'a certificate that is not trusted'     => [false, 'cURL error 60: SSL certificate problem: unable to get local issuer certificate', 'http_request_failed', null],
+            'a server error with an answer'         => [false, 'Internal error', 500, null],
+        ];
+        foreach ($codes as $label => $case) {
+            FsmtpTest::assertSame($case[0], $method->invoke(null, $case[1], $case[2], $case[3]), $label);
+        }
+    });
+
+    $gateway = [
+        'Elastic Email'   => [\FluentMail\App\Services\Mailer\Providers\ElasticMail\Handler::class, ['provider' => 'elasticmail', 'api_key' => 'suite-key', 'mail_type' => 'transactional']],
+        'Microsoft'       => [\FluentMail\App\Services\Mailer\Providers\Outlook\Handler::class, ['provider' => 'outlook', 'client_id' => 'suite', 'client_secret' => 'suite', 'access_token' => 'suite', 'refresh_token' => 'suite', 'expire_stamp' => time() + 3600]],
+        'SendGrid'        => [\FluentMail\App\Services\Mailer\Providers\SendGrid\Handler::class, ['provider' => 'sendgrid', 'api_key' => 'suite-key']],
+    ];
+    foreach ($gateway as $label => $case) {
+        FsmtpTest::case($label . ': a gateway timeout (504) may be a delivery, a refusal (401) is not', function () use ($case) {
+            foreach ([504 => BaseHandler::MAYBE_ACCEPTED, 401 => ''] as $status => $expected) {
+                FsmtpTest::interceptHttp(function () use ($status) {
+                    return ['headers' => [], 'cookies' => [], 'response' => ['code' => $status, 'message' => 'suite'], 'body' => ''];
+                });
+                $mailer = new \PHPMailer\PHPMailer\PHPMailer(true);
+                $mailer->setFrom('sender@example.test', 'Suite');
+                $mailer->addAddress('to@example.test');
+                $mailer->Subject = 'auto retry suite';
+                $mailer->Body = 'body';
+                $failed = false;
+                try {
+                    $handler = (new $case[0]())->setSettings(array_merge(['key_store' => 'db', 'sender_email' => 'sender@example.test', 'sender_name' => '', 'force_from_name' => 'no', 'force_from_email' => 'no', 'return_path' => 'no'], $case[1]))->setPhpMailer($mailer);
+                    BaseHandler::withoutLogging([$handler, 'send']);
+                } catch (\PHPMailer\PHPMailer\Exception $e) {
+                    $failed = true;
+                } finally {
+                    $requests = FsmtpTest::httpRequests();
+                    FsmtpTest::interceptHttp();
+                }
+                FsmtpTest::assertSame(1, count($requests), 'requests');
+                FsmtpTest::assertSame(true, $failed, 'the send failed');
+                FsmtpTest::assertSame($expected, BaseHandler::lastNoRetryReason(), 'after HTTP ' . $status);
+            }
+        });
+    }
+
+    FsmtpTest::case('an email that an automatic retry sent is not sent again from a page that still shows it as failed', function () use ($with, $insert, $row) {
+        FsmtpTest::assertMailSimulationActive();
+        $with(function ($table) use ($insert, $row) {
+            $sent = $insert($table, [], ['status' => 'sent']);
+            $response = FsmtpTest::ajax('POST', '/logs/retry', ['id' => $sent, 'type' => 'retry']);
+            FsmtpTest::assertSame(409, $response['status'], 'answer to a single retry: ' . FsmtpTest::ajaxMessage($response));
+            FsmtpTest::assertSame(0, (int) $row($sent)['retries'], 'retries');
+
+            // The second one is sent while the first one of the list goes out. The third was sent before, and is resent on purpose.
+            list($first, $second) = [$insert($table), $insert($table)];
+            $meanwhile = function ($args) use ($second) {
+                (new Logger())->updateLog(['status' => 'sent'], ['id' => $second]);
+                return $args;
+            };
+            add_filter('wp_mail', $meanwhile);
+            try {
+                FsmtpTest::ajax('POST', '/logs/retry-bulk', ['log_ids' => [$first, $second, $sent]]);
+            } finally {
+                remove_filter('wp_mail', $meanwhile);
+            }
+            FsmtpTest::assertSame([1, 0, 1], [(int) $row($first)['retries'], (int) $row($second)['retries'], (int) $row($sent)['retries']], 'retries of the list');
+        });
+    });
+
+    FsmtpTest::case('a list of retries counts the emails that a plugin stopped', function () use ($with, $insert) {
+        $with(function ($table) use ($insert) {
+            add_filter('pre_wp_mail', '__return_false', PHP_INT_MAX);
+            try {
+                $response = FsmtpTest::ajax('POST', '/logs/retry-bulk', ['log_ids' => [$insert($table), $insert($table)]]);
+            } finally {
+                remove_filter('pre_wp_mail', '__return_false', PHP_INT_MAX);
+            }
+            FsmtpTest::assert(strpos(FsmtpTest::ajaxMessage($response), '2 of them failed') !== false, 'message: ' . FsmtpTest::ajaxMessage($response));
+        });
     });
 
     // What a refusal at each stage says about trying again. The handler and its connection are real, the server is tests/fixtures/fake-smtp.php.
@@ -450,6 +820,7 @@ return function () {
         'a recipient refused for now (450)'                     => ['custom', ['450 4.2.0 Greylisted, try again later', 'rcpt'], [], [], ''],
         'a message refused for good (554)'                      => ['data', [], [], [], BaseHandler::REFUSED],
         'a message refused for now (451)'                       => ['custom', ['451 4.3.0 Error: queue file write error', 'eod'], [], [], ''],
+        'one recipient refused for good, then the message for now' => ['custom', ['451 4.3.0 Error: queue file write error', 'eod'], [], ['refused@example.test'], ''],
         'a connection that closes after the message, no answer' => ['custom', ['', 'eod', '1'], [], [], BaseHandler::MAYBE_ACCEPTED],
         'one of two recipients refused, the other delivered'    => ['busy', [], [], ['second@example.test'], BaseHandler::MAYBE_ACCEPTED],
     ];

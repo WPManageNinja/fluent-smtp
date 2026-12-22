@@ -111,16 +111,23 @@ export default {
     },
     methods: {
         registerSite() {
+            const sent = {...this.newForm};
+
             this.processing = true;
             this.$post(`settings/${this.channel_key}/register`, {
-                settings: this.newForm
+                settings: sent
             })
                 .then((response) => {
                     this.$notify.success(response.data.message);
-                    this.newForm.webhook_url = '';
                     // An empty body is saved as the default one.
-                    this.newForm.body_template = this.newForm.body_template.trim() || this.channel_config.default_template || '';
-                    this.savedTemplate = this.newForm.body_template;
+                    this.savedTemplate = sent.body_template.trim() || this.channel_config.default_template || '';
+                    // What was typed while it was saving stays, and is not saved yet.
+                    if (this.newForm.webhook_url === sent.webhook_url) {
+                        this.newForm.webhook_url = '';
+                    }
+                    if (this.newForm.body_template === sent.body_template) {
+                        this.newForm.body_template = this.savedTemplate;
+                    }
                     // Not a page reload: that closes this form, and a format is tried out here.
                     this.$emit('saved');
                 })

@@ -114,7 +114,7 @@ return function () {
     };
     $failure = function ($method, $logData) use ($run, $channels, $handler, $byChannel) {
         return $run(function () use ($method, $logData, $handler) {
-            (new SchedulerHandler())->$method(1, $handler, $logData);
+            (new SchedulerHandler())->$method(0, $handler, $logData);
         }, array_merge(['active_channel' => array_keys($channels)], $channels), [200, 'ok']);
     };
 
@@ -212,7 +212,7 @@ return function () {
 
         $error = "550 \"no\"\r\n\\path \t </script> {{to}} é ";
         $sent = $run(function () use ($error) {
-            (new SchedulerHandler())->maybeSendNotification(1, new class {
+            (new SchedulerHandler())->maybeSendNotification(0, new class {
                 public function getSetting($key) { return 'smtp'; }
             }, ['to' => 'one@example.test', 'subject' => 's', 'response' => maybe_serialize(['message' => $error . "\xC3"])]);
         }, $saved, [200, '']);

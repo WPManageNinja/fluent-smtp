@@ -109,6 +109,7 @@ class Handler extends BaseHandler
 
         if(is_wp_error($result)) {
             $errorMessage = $result->get_error_message();
+            $this->noteLostAnswer($errorMessage, $result->get_error_code());
             return new \WP_Error(422, $errorMessage, []);
         } else {
             return array(

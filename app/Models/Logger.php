@@ -312,6 +312,37 @@ class Logger extends Model
     }
 
     /**
+     * A hash of what is in the logged attachments. The log only has their paths, and a
+     * plugin can write the next customer's invoice to the same path.
+     *
+     * @param mixed $attachments The `attachments` column, unserialized or not.
+     * @return string|null Empty for no attachments, null when one of them cannot be sent again.
+     */
+    public function hashAttachments($attachments)
+    {
+        $attachments = is_string($attachments) ? $this->unserialize($attachments) : $attachments;
+        $hashes = '';
+
+        foreach (is_array($attachments) ? $attachments : [] as $attachment) {
+            $described = static::describeAttachment($attachment);
+
+            if (!$described) {
+                continue;
+            }
+
+            $hash = $described['status'] === 'ok' ? md5_file($described['record'][0]) : false;
+
+            if (!$hash) {
+                return null;
+            }
+
+            $hashes .= $hash;
+        }
+
+        return $hashes ? md5($hashes) : '';
+    }
+
+    /**
      * One logged attachment, normalized: its PHPMailer record and how it stands.
      *
      * @param mixed $attachment A PHPMailer record, or a bare path from very old rows.
@@ -616,6 +647,15 @@ class Logger extends Model
         return (array)$row;
     }
 
+    /**
+     * Send a logged email again.
+     *
+     * @param int    $id
+     * @param string $type       `retry`, `resend`, or `check_realtime` to keep a failed row failed when it fails again.
+     * @param array  $recipients Other recipients than the logged ones.
+     * @param string $from       Another sender than the logged one. For AutoRetry, which has taken the row.
+     * @return array|null The row, with `resend_succeeded` and `skipped_attachments`. Null when it could not be updated.
+     */
     public function resendEmailFromLog($id, $type = 'retry', $recipients = [], $from = '')
     {
         $email = $this->find($id);
@@ -632,6 +672,10 @@ class Logger extends Model
 
         if (is_array($email['extra']) && !empty($email['extra']['body_not_logged'])) {
             throw new Exception(__("This email can't be resent because its content could not be saved in the log.", 'fluent-smtp'), 422);
+        }
+
+        if (!$from && $email['status'] === self::STATUS_FAILED && !empty($email['extra']['retry_at'])) {
+            $email['extra'] = $this->takeFromAutoRetry($id, $email['extra']);
         }
 
         /*
@@ -817,7 +861,8 @@ class Logger extends Model
                 'updated_at' => current_time('mysql'),
             ];
 
-            if (!$result && $type == 'check_realtime' && $email['status'] == 'failed') {
+            // A plugin that stops the email (pre_wp_mail) gives no error, only this result.
+            if (!$result && $email['status'] == 'failed') {
                 $updateData['status'] = 'failed';
             }
 
@@ -909,6 +954,27 @@ class Logger extends Model
     }
 
     /**
+     * End the automatic retries of an email that is about to be sent by hand, so it does not go out twice.
+     *
+     * @param int   $id
+     * @param array $extra
+     * @return array The new `extra`.
+     * @throws \Exception When an automatic retry is sending it at this moment.
+     */
+    protected function takeFromAutoRetry($id, $extra)
+    {
+        $isSending = !empty($extra['auto_retry']['running']) && $extra['retry_at'] > time();
+        $new = $extra;
+        unset($new['retry_at'], $new['auto_retry']['running']);
+
+        if ($isSending || !$this->replaceExtra($id, $extra, $new)) {
+            throw new \Exception(esc_html__('FluentSMTP is trying this email again at this moment. Check the log again in a minute.', 'fluent-smtp'), 409);
+        }
+
+        return $new;
+    }
+
+    /**
      * Change `extra` of a failed email, unless another process changed the row since it was read.
      *
      * @param int   $id
@@ -931,20 +997,18 @@ class Logger extends Model
     /**
      * Failed emails that wait for an automatic retry, oldest first. @see \FluentMail\App\Services\AutoRetry
      *
-     * The last days only, which keeps this on the created_at index.
-     *
-     * @param int $afterId For the next page: the last ID of this one.
+     * @param int $afterId Rows after this ID. For the next page: the last ID of this one.
      * @param int $limit
      * @return array<int, int> Row ID => when its next try is due.
      */
-    public function waitingForRetry($afterId = 0, $limit = 200)
+    public function waitingForRetry($afterId, $limit = 200)
     {
         $rows = (array) $this->db->get_results($this->db->prepare(
-            "SELECT `id`, `extra` FROM {$this->table} WHERE `created_at` >= %s AND `status` = %s AND `id` > %d AND `extra` LIKE %s ORDER BY `id` ASC LIMIT %d",
-            wp_date('Y-m-d H:i:s', time() - 3 * DAY_IN_SECONDS),
-            self::STATUS_FAILED,
+            "SELECT `id`, `extra` FROM {$this->table} WHERE `id` > %d AND `status` = %s AND `extra` LIKE %s ORDER BY `id` ASC LIMIT %d",
             $afterId,
-            '%' . $this->db->esc_like('"retry_at"') . '%',
+            self::STATUS_FAILED,
+            // With its type, because a logged header can hold the word.
+            '%' . $this->db->esc_like('s:8:"retry_at";i:') . '%',
             $limit
         ), ARRAY_A);
 
@@ -955,6 +1019,14 @@ class Logger extends Model
         }
 
         return $waiting;
+    }
+
+    /**
+     * @return int 0 when the log is empty.
+     */
+    public function newestId()
+    {
+        return (int) $this->db->get_var("SELECT MAX(`id`) FROM {$this->table}");
     }
 
     public function getStats()

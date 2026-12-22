@@ -1094,7 +1094,8 @@ if (!function_exists('fluentMailEncryptDecrypt')) {
         $wpSalt = (defined('LOGGED_IN_SALT') && '' !== LOGGED_IN_SALT) ? LOGGED_IN_SALT : 'this-is-a-fallback-salt-but-not-secure';
 
         $key = defined('FLUENTMAIL_ENCRYPT_KEY') ? FLUENTMAIL_ENCRYPT_KEY : $wpKey;
-        $salt = defined('FLUENTMAIL_ENCRYPT_SALT') ? FLUENTMAIL_ENCRYPT_SALT : $wpSalt;
+        // An empty salt would leave nothing to check a decrypted value by.
+        $salt = defined('FLUENTMAIL_ENCRYPT_SALT') && '' !== FLUENTMAIL_ENCRYPT_SALT ? FLUENTMAIL_ENCRYPT_SALT : $wpSalt;
 
         if ($type == 'e') {
             $method = 'aes-256-ctr';

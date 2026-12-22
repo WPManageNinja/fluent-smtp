@@ -151,6 +151,8 @@ class ServerReplies extends SMTP
             // Only a refusal the server sent proves that it did not take the message.
             if (!$accepted && $code >= 400) {
                 $this->messageOutcome = $code >= 500 ? BaseHandler::REFUSED : '';
+                // The recipients it took before did not get it either, and can later.
+                $this->refusedRecipients['now']++;
             }
 
             return $accepted;

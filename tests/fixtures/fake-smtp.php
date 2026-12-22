@@ -24,6 +24,7 @@
  *             without it then answers 503 to everything but QUIT, as Postfix
  *             does after a 554 greeting. FAKE_SMTP_AT can also be ehlo or quit,
  *             and FAKE_SMTP_DELAY waits that many seconds before the reply
+ *             In every mode a recipient refused@... gets a 550
  *   ssl       implicit TLS with a self-signed certificate, then as ok
  *   starttls  offers STARTTLS with a self-signed certificate, then as ok
  *   busy      on its first connection accepts one email and refuses the
@@ -226,7 +227,7 @@ while (true) {
                 $say('450 4.1.2 <bad@example.test>: Recipient address rejected: Domain not found');
                 continue;
             }
-            $say('rcpt' === $mode || ('busy' === $mode && $rcptCount > 1) ? '550 5.1.1 <to@example.test>: Recipient address rejected: User unknown in virtual mailbox table' : '250 2.1.5 Ok');
+            $say('rcpt' === $mode || ('busy' === $mode && $rcptCount > 1) || false !== stripos($line, '<refused@') ? '550 5.1.1 <to@example.test>: Recipient address rejected: User unknown in virtual mailbox table' : '250 2.1.5 Ok');
         } elseif ('DATA' === $cmd) {
             $say('354 End data with <CR><LF>.<CR><LF>');
             $inData = true;

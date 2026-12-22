@@ -433,6 +433,10 @@ export default {
                     title: this.$t('Error'),
                     message: this.$errorMessage(error)
                 });
+                // Trying it by hand ends the automatic retries, once the server got that far.
+                if (error.responseJSON?.data?.next_retry === '') {
+                    row.next_retry = '';
+                }
                 return false;
             }).always(() => {
                 this.loading = false;

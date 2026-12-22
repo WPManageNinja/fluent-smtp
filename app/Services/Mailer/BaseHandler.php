@@ -145,13 +145,54 @@ class BaseHandler
      * not one of these.
      *
      * @param string     $message
-     * @param int|string $code
+     * @param int|string $code An HTTP status, or a WP_Error code such as http_request_failed or curl_56.
+     * @param mixed      $data The error's data. Amazon SES puts cURL's error number there.
      * @return bool
      */
-    protected static function isAnswerLost($message, $code)
+    protected static function isAnswerLost($message, $code, $data = null)
     {
-        return in_array((int) $code, [502, 504], true)
-            || (bool) preg_match('/timed out after .* bytes|fsocket timed out|empty reply|(recv|send) failure|SSL_(read|write)|transfer closed|HTTP\/2 stream|connection died/i', (string) $message);
+        $message = (string) $message;
+        $status = is_numeric($code) ? (int) $code : 0;
+
+        // A gateway that gave up on the service, or a success that came without the message ID.
+        if (in_array($status, [502, 504, 520, 524], true) || ($status >= 200 && $status < 300)) {
+            return true;
+        }
+
+        $curlError = 0;
+
+        if (preg_match('/^curl_(\d+)$/', (string) $code, $match) || preg_match('/cURL error (\d+)/i', $message, $match)) {
+            $curlError = (int) $match[1];
+        } elseif (is_array($data) && !empty($data['curl'])) {
+            $curlError = (int) Arr::get($data, 'code');
+        }
+
+        if ($curlError === 28) {
+            // Any timeout. Only these say that there was no connection yet.
+            return !preg_match('/(connection|resolving) timed out|connection timeout|failed to connect/i', $message);
+        }
+
+        if ($curlError) {
+            // The errors from before the request goes out: URL, proxy, DNS, connection, TLS and its certificates.
+            return !in_array($curlError, [1, 2, 3, 4, 5, 6, 7, 35, 51, 53, 54, 58, 59, 60, 66, 77, 80, 82, 83, 90, 91, 97, 98], true);
+        }
+
+        // Without cURL, WordPress uses fsockopen().
+        return (bool) preg_match('/timed out after .* bytes|fsocket timed out|empty reply|(recv|send) failure|SSL_(read|write)|transfer closed|HTTP\/2 stream|connection died/i', $message);
+    }
+
+    /**
+     * Note a lost answer, for a provider that gives handleResponse() a code of its own.
+     *
+     * @param string     $message
+     * @param int|string $code The code the service or the connection gave.
+     * @return void
+     */
+    protected function noteLostAnswer($message, $code)
+    {
+        if (self::isAnswerLost($message, $code)) {
+            $this->noRetry = self::MAYBE_ACCEPTED;
+        }
     }
 
     /**
@@ -972,7 +1013,7 @@ class BaseHandler
                 $errorResponse['hint'] = $hint;
             }
 
-            $noRetry = $this->noRetry ?: (self::isAnswerLost($message, $code) ? self::MAYBE_ACCEPTED : '');
+            $noRetry = $this->noRetry ?: (self::isAnswerLost($message, $response->get_error_code(), $response->get_error_data()) ? self::MAYBE_ACCEPTED : '');
             $this->noRetry = '';
 
             if ($noRetry) {

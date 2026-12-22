@@ -370,13 +370,19 @@ class NotificationHelper
             );
         }
 
+        // Without cURL the name is looked up again, over IPv6 too, and that answer is not checked.
+        if (!function_exists('curl_exec')) {
+            return new \WP_Error(
+                'alert_needs_curl',
+                __('Nothing was sent. This channel needs the cURL extension for PHP. Ask your hosting company to turn it on.', 'fluent-smtp')
+            );
+        }
+
         return self::postToAddress($url, $args, $ip);
     }
 
     /**
      * Post with the connection held to one address. TLS still checks the certificate against the URL's host.
-     *
-     * A server without cURL has no hold, and that certificate check is what keeps the message from a local address.
      *
      * @param string $url
      * @param array $args

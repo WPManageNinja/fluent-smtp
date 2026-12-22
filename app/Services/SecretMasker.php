@@ -118,15 +118,21 @@ class SecretMasker
      */
     public static function isUnreadable($connection)
     {
+        $provider = (string) Arr::get($connection, 'provider');
+
         // Not in use, so nothing is missing.
-        if (Arr::get($connection, 'key_store') === 'wp_config' || Arr::get($connection, 'auth') === 'no') {
+        if ($provider === 'smtp' && Arr::get($connection, 'auth') === 'no') {
             return false;
         }
 
-        $provider = (string) Arr::get($connection, 'provider');
-        $fields = isset(static::ENCRYPTED_FIELDS[$provider]) ? static::ENCRYPTED_FIELDS[$provider] : [];
+        $fields = array_keys(isset(static::ENCRYPTED_FIELDS[$provider]) ? static::ENCRYPTED_FIELDS[$provider] : []);
 
-        foreach (array_keys($fields) as $field) {
+        // Gmail and Outlook keep their tokens in the database also when the app's credentials are in wp-config.php.
+        if (Arr::get($connection, 'key_store') === 'wp_config') {
+            $fields = array_intersect($fields, static::WITHHELD_FIELDS);
+        }
+
+        foreach ($fields as $field) {
             if (Arr::get($connection, $field) === false) {
                 return true;
             }
@@ -316,6 +322,9 @@ class SecretMasker
      * the forms can still tell "nothing saved yet" from "saved, not shown" - and so a
      * field the admin clears stays cleared rather than being masked back into place.
      *
+     * One that cannot be decrypted (false) goes out as an empty string. The form would
+     * send false back as the word "false", and that would be saved as the new password.
+     *
      * @param array $values
      * @param array|null $fields defaults to SECRET_FIELDS
      * @return array
@@ -331,6 +340,8 @@ class SecretMasker
         foreach ($fields as $field) {
             if (!empty($values[$field]) && is_string($values[$field])) {
                 $values[$field] = static::MASK;
+            } elseif (isset($values[$field]) && $values[$field] === false) {
+                $values[$field] = '';
             }
         }
 

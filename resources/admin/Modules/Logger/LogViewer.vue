@@ -335,6 +335,10 @@ export default {
                     title: this.$t('Error'),
                     message: this.$errorMessage(error)
                 });
+                // Trying it by hand ends the automatic retries, once the server got that far.
+                if (error.responseJSON?.data?.next_retry === '') {
+                    this.logViewerProps.log.next_retry = '';
+                }
             }).always(() => {
                 this.retrying = false;
             });

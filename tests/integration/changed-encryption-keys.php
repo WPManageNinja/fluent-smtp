@@ -111,6 +111,32 @@ return function () {
         });
     });
 
+    FsmtpTest::case('the form gets an empty field for an unreadable password, so saving it cannot store the word "false"', function () use ($with, $blob) {
+        $with($blob(), function (&$stored) {
+            $shown = SecretMasker::maskConnections(fluentMailGetSettings()['connections']);
+            FsmtpTest::assertSame('', $shown['a']['provider_settings']['password'], 'the unreadable password');
+            FsmtpTest::assertSame(SecretMasker::MASK, $shown['b']['provider_settings']['api_key'], 'a readable key');
+
+            // What the browser sends back when only the name was changed, then what the save does with it.
+            parse_str(http_build_query($shown['a']['provider_settings']), $posted);
+            $connection = SecretMasker::resolve($posted, fluentMailGetSettings()['connections']['a']['provider_settings']);
+            $errors = [];
+            try {
+                (new \FluentMail\App\Services\Mailer\Providers\Smtp\Handler())->validateProviderInformation(array_merge($connection, ['host' => 'smtp.example.test', 'port' => 587, 'username' => 'suite']));
+            } catch (\FluentMail\Includes\Support\ValidationException $e) {
+                $errors = $e->errors();
+            }
+            FsmtpTest::assertSame(['password'], array_keys($errors), 'the form asks for the password');
+        });
+    });
+
+    FsmtpTest::case('unreadable Microsoft tokens give the warning also with the app credentials in wp-config.php', function () use ($with, $blob, $old, $notice) {
+        $stored = $blob(['provider' => 'outlook', 'auth' => 'no', 'key_store' => 'wp_config', 'client_secret' => '', 'access_token' => $old('token'), 'refresh_token' => $old('token')]);
+        $with($stored, function () use ($notice) {
+            FsmtpTest::assert(false !== strpos($notice(), 'a@example.test'), 'warning: ' . $notice());
+        });
+    });
+
     FsmtpTest::case('clearing a saved password is not mistaken for an unreadable one', function () use ($with, $blob, $notice) {
         $with($blob(), function (&$stored) use ($notice) {
             $settings = fluentMailGetSettings();

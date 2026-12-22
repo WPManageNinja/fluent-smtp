@@ -36,7 +36,7 @@ class SchedulerHandler
         $this->sendDailyDigest();
         (new Settings())->upgradeEncryption();
         $this->checkConnectionHealth();
-        $this->retryFailedEmails();
+        (new AutoRetry())->run(true);
     }
 
     public function retryFailedEmails()
@@ -442,7 +442,7 @@ class SchedulerHandler
     public function maybeSendNotification($rowId, $handler, $logData = [])
     {
         // The alert waits until the first automatic retry fails too.
-        if ((new AutoRetry())->queue($rowId)) {
+        if ((new AutoRetry())->queue($rowId, $logData)) {
             return false;
         }
 

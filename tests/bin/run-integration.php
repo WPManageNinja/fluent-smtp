@@ -35,8 +35,14 @@ WP_CLI::log(sprintf(
     $requested ? ' (filtered)' : ''
 ));
 
-$cleanup = function () {
+// A send that fails in a test moves the site's alert clock, and a real alert in the next minute would be skipped.
+$lastAlert = get_option('_fsmtp_last_notification_sent');
+
+$cleanup = function () use ($lastAlert) {
     try {
+        if ($lastAlert !== get_option('_fsmtp_last_notification_sent')) {
+            false === $lastAlert ? delete_option('_fsmtp_last_notification_sent') : update_option('_fsmtp_last_notification_sent', $lastAlert);
+        }
         FsmtpFactory::cleanup();
         FsmtpFactory::cleanup();
     } catch (Throwable $e) {
@@ -54,6 +60,8 @@ if (!$files) {
 try {
     foreach ($files as $file) {
         try {
+            // The file before may have replaced the block on outside requests, or removed it.
+            FsmtpTest::interceptHttp();
             wp_set_current_user($adminId);
             $suite = require $file;
             if (!is_callable($suite)) {

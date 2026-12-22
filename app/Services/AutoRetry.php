@@ -19,6 +19,10 @@ use FluentMail\Includes\Support\Arr;
  * - `retry_at`   when the next try is due. Only present while the row waits.
  * - `auto_retry` tries: how many were made. alerted: the failure alert went out.
  *                running: a try was started and has not reported back.
+ *                files: what was in the attachments, see Logger::hashAttachments().
+ *
+ * A retry by hand takes the row over and ends the automatic ones, see
+ * Logger::resendEmailFromLog().
  *
  * One cron event serves every waiting row. One event for each email would fill
  * the cron option, which every page load reads, whenever a service is down.
@@ -54,9 +58,29 @@ class AutoRetry
     const PAUSE_AFTER_FAILURES = 3;
 
     /**
+     * The option that holds the ID to look for waiting rows from. 0 or missing when no email was ever queued.
+     *
+     * No index finds the waiting rows, and a log can hold every email of the last year. Only the
+     * daily task moves it up: two runs at the same time could move it past a row that still waits.
+     */
+    const FROM_OPTION = '_fluentsmtp_retry_from';
+
+    /**
+     * Rows to look back from there, for emails that other requests queue at the same moment.
+     */
+    const LOOK_BACK = 100;
+
+    /**
      * @var Logger
      */
     protected $logger;
+
+    /**
+     * Whether the last try failed in a way that can hit the next email too. Null when nothing was sent.
+     *
+     * @var bool|null
+     */
+    protected $serviceFailed = null;
 
     public function __construct()
     {
@@ -91,10 +115,11 @@ class AutoRetry
     /**
      * Let a failed email wait for its first retry.
      *
-     * @param int $logId
+     * @param int   $logId
+     * @param array $logData What was logged. The row can miss it when the log could not be updated.
      * @return bool False when it will not be tried again, so its alert must go out now.
      */
-    public function queue($logId)
+    public function queue($logId, $logData = [])
     {
         $delays = self::isOn() ? self::delays() : [];
         $row = $delays && $logId ? $this->logger->find((int) $logId) : null;
@@ -104,8 +129,15 @@ class AutoRetry
         }
 
         $extra = $row['extra'];
+        $logged = (array) maybe_unserialize(Arr::get($logData, 'extra'));
 
-        if (!empty($extra['no_retry']) || !empty($extra['body_not_logged']) || isset($extra['auto_retry']) || !$this->hasAllAttachments($row)) {
+        if (!empty($logged['no_retry']) || !empty($extra['no_retry']) || !empty($extra['body_not_logged']) || isset($extra['auto_retry'])) {
+            return false;
+        }
+
+        $files = $this->logger->hashAttachments($row['attachments']);
+
+        if ($files === null) {
             return false;
         }
 
@@ -124,11 +156,23 @@ class AutoRetry
 
         $dueAt = time() + $delays[0];
 
-        if (!$this->save($row, ['tries' => 0], $dueAt)) {
+        $state = ['tries' => 0, 'files' => $files];
+
+        if (!$this->save($row, $state, $dueAt)) {
             return false;
         }
 
-        $this->arm($dueAt);
+        $from = (int) get_option(self::FROM_OPTION);
+
+        if (!$from || $row['id'] < $from) {
+            update_option(self::FROM_OPTION, max(1, $row['id'] - self::LOOK_BACK), false);
+        }
+
+        // Last, so that a run which starts now finds the row. Without a run, the email would wait and its alert too.
+        if (!$this->arm($dueAt)) {
+            $this->logger->replaceExtra($row['id'], $this->withState($extra, $state, $dueAt), $extra);
+            return false;
+        }
 
         return true;
     }
@@ -136,25 +180,40 @@ class AutoRetry
     /**
      * Cron: make every try that is due, and plan the next run.
      *
-     * Also run by the daily task, in case the event was lost.
-     *
+     * @param bool $isDaily The daily task also runs this, in case the event was lost. It moves FROM_OPTION up.
      * @return void
      */
-    public function run()
+    public function run($isDaily = false)
     {
+        $from = (int) get_option(self::FROM_OPTION);
+
+        if (!$from) {
+            return;
+        }
+
         // A simulated send would mark the email as sent.
         if ($this->isSimulating()) {
+            if ($this->logger->waitingForRetry($from - 1, 1)) {
+                $this->arm(time() + HOUR_IN_SECONDS);
+            }
             return;
         }
 
         $startedAt = time();
         $failuresInRow = 0;
         $nextRun = 0;
-        $lastId = 0;
+        $firstWaiting = 0;
+        $newestId = $isDaily ? $this->logger->newestId() : 0;
+        $lastId = $from - 1;
 
         while ($waiting = $this->logger->waitingForRetry($lastId)) {
             foreach ($waiting as $id => $dueAt) {
                 $lastId = $id;
+
+                if (time() - $startedAt >= self::RUN_TIME) {
+                    $this->arm(time() + MINUTE_IN_SECONDS);
+                    return;
+                }
 
                 if ($dueAt <= time()) {
                     if ($failuresInRow >= self::PAUSE_AFTER_FAILURES) {
@@ -162,10 +221,9 @@ class AutoRetry
                         return;
                     }
 
-                    if (time() - $startedAt >= self::RUN_TIME) {
-                        $this->arm(time() + MINUTE_IN_SECONDS);
-                        return;
-                    }
+                    // PHP can stop in the middle of a send, and this run's own event is used up.
+                    $this->arm(time() + self::INTERRUPTED_AFTER);
+                    $this->serviceFailed = null;
 
                     try {
                         $dueAt = $this->retry($id);
@@ -175,13 +233,24 @@ class AutoRetry
                         $dueAt = time() + self::INTERRUPTED_AFTER;
                     }
 
-                    $failuresInRow = $dueAt ? $failuresInRow + 1 : 0;
+                    if ($this->serviceFailed !== null) {
+                        $failuresInRow = $this->serviceFailed ? $failuresInRow + 1 : 0;
+                    }
+                }
+
+                if ($dueAt && !$firstWaiting) {
+                    $firstWaiting = $id;
                 }
 
                 if ($dueAt && (!$nextRun || $dueAt < $nextRun)) {
                     $nextRun = $dueAt;
                 }
             }
+        }
+
+        if ($isDaily) {
+            $isInUse = self::isOn() || $firstWaiting;
+            update_option(self::FROM_OPTION, $isInUse ? max(1, ($firstWaiting ?: $newestId) - self::LOOK_BACK) : 0, false);
         }
 
         if ($nextRun) {
@@ -199,9 +268,14 @@ class AutoRetry
     {
         $row = $this->logger->find($id);
 
-        // Sent by hand, deleted, or taken by another run since the list was read.
-        if (!$row || $row['status'] !== Logger::STATUS_FAILED || empty($row['extra']['retry_at']) || $row['extra']['retry_at'] > time()) {
+        // Sent by hand or deleted since the list was read.
+        if (!$row || $row['status'] !== Logger::STATUS_FAILED || empty($row['extra']['retry_at'])) {
             return 0;
+        }
+
+        // Taken by another run.
+        if ($row['extra']['retry_at'] > time()) {
+            return (int) $row['extra']['retry_at'];
         }
 
         $state = (array) Arr::get($row, 'extra.auto_retry', []);
@@ -220,8 +294,10 @@ class AutoRetry
             return $this->giveUp($row, $state, __('The automatic retries did not run in time, so this email was not tried again.', 'fluent-smtp'));
         }
 
-        if (!$this->hasAllAttachments($row)) {
-            return $this->giveUp($row, $state, __('FluentSMTP did not try again, because an attachment of this email is no longer on the server.', 'fluent-smtp'));
+        $files = $this->logger->hashAttachments($row['attachments']);
+
+        if ($files === null || $files !== Arr::get($state, 'files', '')) {
+            return $this->giveUp($row, $state, __('FluentSMTP did not try again, because an attachment of this email was changed or is no longer on the server.', 'fluent-smtp'));
         }
 
         // Taking the row and noting the try is one step, so two runs at the same time cannot both send it.
@@ -233,13 +309,21 @@ class AutoRetry
         }
 
         $result = $this->send($row);
+        $this->serviceFailed = !$result['sent'] && $result['no_retry'] !== BaseHandler::REFUSED;
         unset($state['running']);
 
         if ($result['sent']) {
             $row = $this->logger->find($id);
 
             if ($row) {
-                $this->logger->updateLog(['extra' => serialize($this->withState($row['extra'], $state))], ['id' => $id]);
+                $extra = $this->withState($row['extra'], $state);
+
+                // The first send can have ended at the fallback connection, and this one not.
+                if ($handler = $this->handlerFor($row['from'])) {
+                    $extra['provider'] = $handler->getSetting('provider');
+                }
+
+                $this->logger->updateLog(['extra' => serialize($extra)], ['id' => $id]);
 
                 if ($result['via_fallback']) {
                     $this->alert($row, $result['error'], true);
@@ -266,23 +350,18 @@ class AutoRetry
         }
 
         // The alert waited for this. More waiting would hide a service that is really down.
-        $alertNow = empty($state['alerted']);
-        $state['alerted'] = 1;
-        $dueAt = time() + $delays[$tries];
-
-        if (!$this->save($row, $state, $dueAt)) {
-            return time() + self::INTERRUPTED_AFTER;
-        }
-
-        if ($alertNow) {
-            $this->alert($row, sprintf(
+        if (empty($state['alerted'])) {
+            // One that did not go out, such as the second in a minute, is due again after the next try.
+            $state['alerted'] = (int) $this->alert($row, sprintf(
                 /* translators: %d: number of tries */
                 _n('The automatic retry failed too. FluentSMTP will try %d more time.', 'The automatic retry failed too. FluentSMTP will try %d more times.', $left, 'fluent-smtp'),
                 $left
             ) . ' ' . $result['error']);
         }
 
-        return $dueAt;
+        $dueAt = time() + $delays[$tries];
+
+        return $this->save($row, $state, $dueAt) ? $dueAt : time() + self::INTERRUPTED_AFTER;
     }
 
     /**
@@ -298,15 +377,27 @@ class AutoRetry
         $senders = array_values(array_filter([$from, $this->fallbackSender($from)]));
         $result = ['sent' => false, 'via_fallback' => false, 'no_retry' => '', 'error' => ''];
 
-        $noteError = function ($wpError) use (&$result) {
-            $result['error'] = $wpError->get_error_message();
+        // Runs before every other listener. One of those can send an email of its own, and its failure must not hide a possible delivery.
+        $failure = null;
+        $noteError = function ($wpError) use (&$failure) {
+            $noRetry = BaseHandler::lastNoRetryReason();
+
+            if (!$failure || $noRetry === BaseHandler::MAYBE_ACCEPTED) {
+                $failure = ['error' => $wpError->get_error_message(), 'no_retry' => $noRetry];
+            }
         };
 
         add_action('wp_mail_failed', $noteError, -PHP_INT_MAX);
 
         try {
             foreach ($senders as $index => $sender) {
+                // The first connection can take a while to fail. The next try finds the changed file, and gives up.
+                if ($index && $this->logger->hashAttachments($row['attachments']) !== Arr::get($row, 'extra.auto_retry.files', '')) {
+                    break;
+                }
+
                 BaseHandler::forgetLastFailure();
+                $failure = null;
                 $email = $this->logger->resendEmailFromLog($row['id'], 'check_realtime', [], $sender);
 
                 // No answer: the log could not be updated, so the outcome is not known.
@@ -321,7 +412,7 @@ class AutoRetry
                     break;
                 }
 
-                $result['no_retry'] = BaseHandler::lastNoRetryReason();
+                $result = array_merge($result, $failure ?: ['no_retry' => '']);
 
                 if ($result['no_retry'] === BaseHandler::MAYBE_ACCEPTED) {
                     break;
@@ -349,8 +440,8 @@ class AutoRetry
         $settings = fluentMailGetSettings();
         $fallback = Arr::get($settings, 'connections.' . Arr::get($settings, 'misc.fallback_connection') . '.provider_settings.sender_email');
 
-        $name = preg_match('/^(.*?)\s*<([^<>]+)>\s*$/', $from, $match) ? $match[1] : '';
-        $handler = fluentMailGetProvider($match ? $match[2] : trim($from));
+        $name = preg_match('/^(.*?)\s*<[^<>]+>\s*$/', $from, $match) ? $match[1] : '';
+        $handler = $this->handlerFor($from);
 
         if (!$fallback || ($handler && strcasecmp((string) $handler->getSetting('sender_email'), $fallback) === 0)) {
             return '';
@@ -370,11 +461,9 @@ class AutoRetry
      */
     protected function giveUp($row, $state, $reason, $error = '')
     {
-        $alertNow = empty($state['alerted']);
         unset($state['running']);
-        $state['alerted'] = 1;
 
-        if ($this->save($row, $state) && $alertNow) {
+        if ($this->save($row, $state) && empty($state['alerted'])) {
             $this->alert($row, $reason . ' ' . ($error ?: (string) Arr::get((array) $row['response'], 'message')));
         }
 
@@ -387,20 +476,36 @@ class AutoRetry
      * @param array  $row
      * @param string $message
      * @param bool   $viaFallback The email was delivered by the fallback connection.
-     * @return void
+     * @return bool False when it did not go out.
      */
     protected function alert($row, $message, $viaFallback = false)
     {
-        $from = Arr::get($row, 'extra.first_from') ?: $row['from'];
-        $handler = fluentMailGetProvider(preg_match('/<([^<>]+)>\s*$/', $from, $match) ? $match[1] : trim($from));
+        $handler = $this->handlerFor(Arr::get($row, 'extra.first_from') ?: $row['from']);
 
         if (!$handler) {
-            return;
+            return false;
         }
 
         $row['response'] = serialize(['message' => trim($message)]);
 
-        (new SchedulerHandler())->sendChannelNotifications($handler, $row, $viaFallback);
+        try {
+            return (bool) (new SchedulerHandler())->sendChannelNotifications($handler, $row, $viaFallback);
+        } catch (\Throwable $e) {
+            // A broken listener must not stop the retries.
+            fluentMailDebugLog('Alert about an automatic retry failed - ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * The connection an email with this From goes through.
+     *
+     * @param string $from
+     * @return BaseHandler|false|null
+     */
+    protected function handlerFor($from)
+    {
+        return fluentMailGetProvider(preg_match('/<([^<>]+)>\s*$/', $from, $match) ? $match[1] : trim($from));
     }
 
     /**
@@ -430,38 +535,20 @@ class AutoRetry
     }
 
     /**
-     * Whether every attachment can go out again. A retry must not send half an email.
-     *
-     * @param array $row
-     * @return bool
-     */
-    protected function hasAllAttachments($row)
-    {
-        $attachments = is_serialized($row['attachments'])
-            ? unserialize($row['attachments'], ['allowed_classes' => false])
-            : $row['attachments'];
-
-        foreach (Logger::describeAttachments($attachments, true) as $attachment) {
-            if ($attachment['status'] !== 'ok') {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    /**
      * Make sure a run is planned no later than this.
      *
      * @param int $timestamp
-     * @return void
+     * @return bool
      */
     protected function arm($timestamp)
     {
+        // Another request can have run the event since this one read the options.
+        wp_cache_delete('alloptions', 'options');
+
         $planned = wp_next_scheduled(self::EVENT);
 
         if ($planned && $planned <= $timestamp) {
-            return;
+            return true;
         }
 
         if ($planned) {
@@ -469,6 +556,8 @@ class AutoRetry
         }
 
         wp_schedule_single_event($timestamp, self::EVENT);
+
+        return (bool) wp_next_scheduled(self::EVENT);
     }
 
     protected function isFluentCrmSending()
