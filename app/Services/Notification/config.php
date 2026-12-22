@@ -60,5 +60,33 @@ return [
                 'disconnect' => 'settings/pushover/disconnect',
             ],
         ],
+        'teams' => [
+            'key'         => 'teams',
+            'title'       => __('Microsoft Teams', 'fluent-smtp'),
+            'logo'        => fluentMailAssetUrl('images/teams.svg'),
+            'logo_name'   => 'teams.svg',
+            'controller'  => 'FluentMail\App\Http\Controllers\TeamsController',
+            'component'   => '_WebhookNotification',
+            'info_component' => '_WebhookNotification',
+            'routes'      => [
+                'register'  => 'settings/teams/register',
+                'test'      => 'settings/teams/send-test',
+                'disconnect' => 'settings/teams/disconnect',
+            ],
+        ],
+        'webhook' => [
+            'key'         => 'webhook',
+            'title'       => __('Webhook', 'fluent-smtp'),
+            'logo'        => fluentMailAssetUrl('images/webhook.svg'),
+            'logo_name'   => 'webhook.svg',
+            'controller'  => 'FluentMail\App\Http\Controllers\WebhookController',
+            'component'   => '_WebhookNotification',
+            'info_component' => '_WebhookNotification',
+            'routes'      => [
+                'register'  => 'settings/webhook/register',
+                'test'      => 'settings/webhook/send-test',
+                'disconnect' => 'settings/webhook/disconnect',
+            ],
+        ],
     ],
 ];

@@ -324,6 +324,26 @@ class SchedulerHandler
                     );
                     continue;
                 }
+
+                if ($driver == 'teams') {
+                    NotificationHelper::sendTeamsMessage($message, Arr::get($channelSettings, 'webhook_url'), false);
+                    continue;
+                }
+
+                if ($driver == 'webhook') {
+                    NotificationHelper::sendWebhookMessage(
+                        NotificationHelper::formatWebhookPayload(
+                            'connection_failed',
+                            /* translators: %s: site title */
+                            sprintf(__('[%s] An email connection stopped working', 'fluent-smtp'), fluentMailSiteTitle()),
+                            $message,
+                            $provider
+                        ),
+                        Arr::get($channelSettings, 'webhook_url'),
+                        false
+                    );
+                    continue;
+                }
             }
         }
     }
@@ -488,6 +508,26 @@ class SchedulerHandler
                     false,
                     1, // High priority for failed emails
                     NotificationHelper::getNotificationHeading($viaFallback)
+                );
+                continue;
+            }
+
+            if ($driver == 'teams') {
+                NotificationHelper::sendTeamsMessage(NotificationHelper::formatTeamsCard($handler, $logData, $viaFallback), Arr::get($channelSettings, 'webhook_url'), false);
+                continue;
+            }
+
+            if ($driver == 'webhook') {
+                NotificationHelper::sendWebhookMessage(
+                    NotificationHelper::formatWebhookPayload(
+                        $viaFallback ? 'email_sent_via_fallback' : 'email_failed',
+                        NotificationHelper::getNotificationHeading($viaFallback),
+                        $this->getErrorMessageFromResponse(maybe_unserialize(Arr::get($logData, 'response'))),
+                        $handler->getSetting('provider'),
+                        $logData
+                    ),
+                    Arr::get($channelSettings, 'webhook_url'),
+                    false
                 );
                 continue;
             }

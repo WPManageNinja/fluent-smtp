@@ -120,8 +120,11 @@ return [
     ],
     $post('settings/telegram/send-test', 'TelegramController@sendTestMessage', 'resources/admin/Modules/NotificationSettings/_ChannelActions.vue:76'),
     $post('settings/telegram/disconnect', 'TelegramController@disconnect', 'resources/admin/Modules/NotificationSettings/_ChannelActions.vue:61'),
-    $post('settings/slack/register', 'SlackController@registerSite', 'resources/admin/Modules/NotificationSettings/_SlackNotification.vue:77', [
+    $post('settings/slack/register', 'SlackController@registerSite', 'resources/admin/Modules/NotificationSettings/_SlackNotification.vue:115', [
         'settings' => ['user_email' => 'invalid', 'terms' => 'no'],
+    ]),
+    $post('settings/slack/webhook', 'SlackController@saveWebhook', 'resources/admin/Modules/NotificationSettings/_SlackNotification.vue:99', [
+        'settings' => ['webhook_url' => ''],
     ]),
     $post('settings/slack/send-test', 'SlackController@sendTestMessage', 'resources/admin/Modules/NotificationSettings/_ChannelActions.vue:76'),
     $post('settings/slack/disconnect', 'SlackController@disconnect', 'resources/admin/Modules/NotificationSettings/_ChannelActions.vue:61'),
@@ -135,6 +138,16 @@ return [
     ]),
     $post('settings/pushover/send-test', 'PushoverController@sendTestMessage', 'resources/admin/Modules/NotificationSettings/_ChannelActions.vue:76'),
     $post('settings/pushover/disconnect', 'PushoverController@disconnect', 'resources/admin/Modules/NotificationSettings/_ChannelActions.vue:61'),
+    $post('settings/teams/register', 'TeamsController@registerSite', 'resources/admin/Modules/NotificationSettings/_WebhookNotification.vue:79', [
+        'settings' => ['webhook_url' => ''],
+    ]),
+    $post('settings/teams/send-test', 'TeamsController@sendTestMessage', 'resources/admin/Modules/NotificationSettings/_ChannelActions.vue:76'),
+    $post('settings/teams/disconnect', 'TeamsController@disconnect', 'resources/admin/Modules/NotificationSettings/_ChannelActions.vue:61'),
+    $post('settings/webhook/register', 'WebhookController@registerSite', 'resources/admin/Modules/NotificationSettings/_WebhookNotification.vue:79', [
+        'settings' => ['webhook_url' => ''],
+    ]),
+    $post('settings/webhook/send-test', 'WebhookController@sendTestMessage', 'resources/admin/Modules/NotificationSettings/_ChannelActions.vue:76'),
+    $post('settings/webhook/disconnect', 'WebhookController@disconnect', 'resources/admin/Modules/NotificationSettings/_ChannelActions.vue:61'),
     [
         'method' => 'GET', 'route' => '/logs', 'handler' => 'LoggerController@get',
         'source' => 'resources/admin/Modules/Logger/Logs.vue:210',

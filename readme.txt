@@ -58,7 +58,7 @@ FluentSMTP is built for speed, reliability and scale.
 * Resend any logged email to any recipient
 * Detailed email reporting and charts
 * Daily connection health monitoring
-* Failure alerts via Telegram, Slack, Discord and Pushover
+* Failure alerts via Slack, Microsoft Teams, Telegram, Discord, Pushover and webhooks
 * WP-CLI support
 * A fast, modern admin with a dark theme
 
@@ -179,8 +179,8 @@ Manage FluentSMTP from the terminal, which matters most when the emails you need
 * <code>wp fluent-smtp stats</code> - sent and failed counts
 * <code>wp fluent-smtp prune-logs</code> - clean up old email logs
 
-== 🚀 Real-time Notifications on Email Failures via Telegram, Slack, Discord and Pushover 🚀 ==
-Connect Telegram, Slack, Discord or Pushover, as many as you want at once, and FluentSMTP messages you there the moment an email fails to send, so you find out before your customers do.
+== 🚀 Real-time Notifications on Email Failures via Slack, Teams, Telegram, Discord, Pushover and Webhooks 🚀 ==
+Connect Slack, Microsoft Teams, Telegram, Discord, Pushover or your own webhook (Zapier, Make, n8n, ntfy), as many as you want at once, and FluentSMTP messages you there the moment an email fails to send, so you find out before your customers do.
 
 == 🚀 Security 🚀 ==
 FluentSMTP is built with security and scale in mind, and gives you several ways to keep your credentials and your sending safe.
@@ -256,7 +256,7 @@ FluentSMTP connects to outside services only for features you use:
 
 * **Your email service.** Each email is sent to the provider you connect (for example Amazon SES, Gmail, Microsoft 365, SendGrid, Mailgun, Postmark, Brevo, SparkPost, Netcore, Elastic Email, SMTP2GO, Cloudflare or toSend), with its recipients, content and attachments. Gmail and Microsoft 365 connections also renew their sign-in token once a day. The provider's own terms and privacy policy apply.
 * **fluentsmtp.com.** The built-in documentation loads from fluentsmtp.com when you open it (cached for 6 hours). It is also used when you turn these on: the Gmail / Google Workspace sign-in redirects through fluentsmtp.com/gapi/; Telegram failure alerts are relayed through fluentsmtp.com, with the provider name and error message; connecting the Slack bot registers your site there; and the optional newsletter signup sends your name and email. [Terms](https://fluentsmtp.com/terms-and-conditions/), [Privacy Policy](https://fluentsmtp.com/privacy-policy/).
-* **Discord, Slack and Pushover.** Failure alerts go straight to the webhook or account you add.
+* **Slack, Microsoft Teams, Discord, Pushover and webhooks.** Failure alerts go straight to the webhook or account you add, with the site address, the recipient, the subject and the error.
 
 == Installation ==
 1. Install FluentSMTP either via the WordPress.org plugin repository or by uploading the files to your server.

@@ -74,11 +74,6 @@ class Manager
 
     public function getActiveChannels()
     {
-        static $activeChannels;
-        if (isset($activeChannels)) {
-            return $activeChannels;
-        }
-
         $activeChannelKeys = Arr::get(static::$config, 'active_channel', []);
         if (!$activeChannelKeys || !is_array($activeChannelKeys)) {
             return [];

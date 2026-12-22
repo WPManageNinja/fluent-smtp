@@ -55,6 +55,33 @@ class SlackController extends Controller
         ]);
     }
 
+    /**
+     * Connect with a webhook URL from the admin's own Slack app, without the FluentSMTP bot.
+     */
+    public function saveWebhook(Request $request)
+    {
+        $this->verify();
+
+        $webhookUrl = trim((string) Arr::get($request->get('settings', []), 'webhook_url'));
+
+        if (!preg_match('#^https://hooks\.slack(-gov)?\.com/services/[A-Za-z0-9/]+$#', $webhookUrl)) {
+            return $this->sendError([
+                'message' => __('Enter a Slack webhook URL. It starts with https://hooks.slack.com/services/.', 'fluent-smtp')
+            ], 422);
+        }
+
+        NotificationHelper::updateChannelSettings('slack', [
+            'status'      => 'yes',
+            'token'       => '',
+            'slack_team'  => '',
+            'webhook_url' => $webhookUrl
+        ]);
+
+        return $this->sendSuccess([
+            'message' => __('Settings saved.', 'fluent-smtp')
+        ]);
+    }
+
     public function sendTestMessage(Request $request)
     {
         $this->verify();
@@ -70,7 +97,7 @@ class SlackController extends Controller
 
         $message = NotificationHelper::getTestMessage();
 
-        $result = NotificationHelper::sendSlackMessage($message, Arr::get($settings, 'slack.webhook_url'));
+        $result = NotificationHelper::sendSlackMessage($message, Arr::get($settings, 'slack.webhook_url'), true);
 
         if (is_wp_error($result)) {
             return $this->sendError([

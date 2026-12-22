@@ -62,7 +62,7 @@ class DiscordController extends Controller
 
         $message = NotificationHelper::getTestMessage();
 
-        $result = NotificationHelper::sendDiscordMessage($message, Arr::get($settings, 'discord.webhook_url'));
+        $result = NotificationHelper::sendDiscordMessage($message, Arr::get($settings, 'discord.webhook_url'), true);
 
         if (is_wp_error($result)) {
             return $this->sendError([

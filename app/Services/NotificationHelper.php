@@ -200,88 +200,111 @@ class NotificationHelper
         return $responseData;
     }
 
+    /**
+     * @param string|array $message A sentence, or the result of formatSlackMessageBlock().
+     * @param string $webhookUrl
+     * @param bool $blocking Whether to wait for Slack's answer and report a refusal.
+     * @return true|\WP_Error
+     */
     public static function sendSlackMessage($message, $webhookUrl, $blocking = false)
     {
-
-        if (is_array($message)) {
-            $body = wp_json_encode($message);
-        } else {
-            $body = wp_json_encode(array('text' => $message));
+        if (!is_array($message)) {
+            $message = ['text' => self::escapeSlack($message)];
         }
 
-        $args = array(
-            'body'        => $body,
-            'headers'     => array(
-                'Content-Type' => 'application/json',
-            ),
-            'cookies'     => null,
-            'timeout'     => 60,
-            'redirection' => 5,
-            'blocking'    => true,
-            'httpversion' => '1.0',
-            'sslverify'   => true,
-            'data_format' => 'body',
-        );
-
-        if (!$blocking) {
-            $args['blocking'] = false;
-            $args['timeout'] = 0.01;
-        }
-
-        $response = wp_remote_post($webhookUrl, $args);
-
-        if (!$blocking) {
-            return true;
-        }
-
-        if (is_wp_error($response)) {
-            return $response;
-        }
-
-
-        $body = wp_remote_retrieve_body($response);
-
-
-        return json_decode($body, true);
+        return self::postJson($webhookUrl, $message, $blocking);
     }
 
+    /**
+     * @param string $message
+     * @param string $webhookUrl
+     * @param bool $blocking Whether to wait for Discord's answer and report a refusal.
+     * @return true|\WP_Error
+     */
     public static function sendDiscordMessage($message, $webhookUrl, $blocking = false)
     {
-        $body = wp_json_encode(array(
-            'content'  => $message,
-            'username' => 'FluentSMTP'
-        ));
+        return self::postJson($webhookUrl, [
+            'content'          => $message,
+            'username'         => 'FluentSMTP',
+            // An email subject can come from a visitor, so "@everyone" in it must not ping the server.
+            'allowed_mentions' => ['parse' => []]
+        ], $blocking);
+    }
 
-        $args = array(
-            'body'        => $body,
-            'headers'     => array(
+    /**
+     * @param string|array $message A sentence, or the result of formatTeamsCard().
+     * @param string $webhookUrl
+     * @param bool $blocking Whether to wait for the answer and report a refusal.
+     * @return true|\WP_Error
+     */
+    public static function sendTeamsMessage($message, $webhookUrl, $blocking = false)
+    {
+        if (!is_array($message)) {
+            $message = self::teamsCard([self::teamsText($message)]);
+        }
+
+        return self::postJson($webhookUrl, $message, $blocking, true);
+    }
+
+    /**
+     * @param array $payload The result of formatWebhookPayload().
+     * @param string $webhookUrl
+     * @param bool $blocking Whether to wait for the answer and report a refusal.
+     * @return true|\WP_Error
+     */
+    public static function sendWebhookMessage($payload, $webhookUrl, $blocking = false)
+    {
+        return self::postJson($webhookUrl, $payload, $blocking, true);
+    }
+
+    /**
+     * Post an alert as JSON.
+     *
+     * @param string $url
+     * @param array $payload
+     * @param bool $blocking Whether the answer matters. An alert ignores it, a test reports it.
+     * @param bool $anyHost Whether the admin chose the host. Private addresses and redirects are then refused, and the answer's text is not shown.
+     * @return true|\WP_Error
+     */
+    private static function postJson($url, $payload, $blocking, $anyHost = false)
+    {
+        $args = [
+            'body'        => wp_json_encode($payload),
+            'headers'     => [
                 'Content-Type' => 'application/json',
-            ),
-            'timeout'     => 60,
-            'redirection' => 5,
-            'blocking'    => true,
-            'httpversion' => '1.0',
+            ],
+            // Long enough for a far-away server's TLS handshake. An alert still being sent at the limit is lost.
+            'timeout'     => $blocking ? 30 : 5,
+            'redirection' => $anyHost ? 0 : 5,
+            'blocking'    => $blocking,
             'sslverify'   => true,
             'data_format' => 'body',
-        );
+        ];
 
-        if (!$blocking) {
-            $args['blocking'] = false;
-            $args['timeout'] = 0.01;
-        }
-
-        $response = wp_remote_post($webhookUrl, $args);
-
-        if (!$blocking) {
-            return true;
-        }
+        $response = $anyHost ? wp_safe_remote_post($url, $args) : wp_remote_post($url, $args);
 
         if (is_wp_error($response)) {
             return $response;
         }
 
-        $body = wp_remote_retrieve_body($response);
-        return json_decode($body, true);
+        if (!$blocking) {
+            return true;
+        }
+
+        $code = (int) wp_remote_retrieve_response_code($response);
+
+        if ($code >= 200 && $code < 300) {
+            return true;
+        }
+
+        /* translators: %d: HTTP status code */
+        $error = sprintf(__('The message was not accepted (HTTP %d).', 'fluent-smtp'), $code);
+
+        if (!$anyHost) {
+            $error .= ' ' . self::shorten(wp_strip_all_tags(wp_remote_retrieve_body($response)), 200);
+        }
+
+        return new \WP_Error('alert_not_accepted', trim($error));
     }
 
     public static function sendPushoverMessage($message, $apiToken, $userKey, $blocking = false, $priority = 1, $title = '')
@@ -405,13 +428,13 @@ class NotificationHelper
         $logsUrl = self::getLogsUrl($viaFallback);
 
         return [
-            'text'   => $heading,
+            'text'   => self::escapeSlack($heading),
             'blocks' => [
                 [
                     'type' => 'header',
                     'text' => [
                         'type'  => 'plain_text',
-                        'text'  => $heading,
+                        'text'  => self::shorten($heading, 150),
                         "emoji" => true
                     ]
                 ],
@@ -428,11 +451,11 @@ class NotificationHelper
                         ],
                         [
                             'type' => "mrkdwn",
-                            'text' => '*' . __('To Email Address:', 'fluent-smtp') . "*\n " . $sendingTo
+                            'text' => '*' . __('To Email Address:', 'fluent-smtp') . "*\n " . self::escapeSlack($sendingTo)
                         ],
                         [
                             'type' => "mrkdwn",
-                            'text' => '*' . __('Email Subject:', 'fluent-smtp') . "*\n " . Arr::get($logData, 'subject')
+                            'text' => '*' . __('Email Subject:', 'fluent-smtp') . "*\n " . self::escapeSlack(self::shorten(Arr::get($logData, 'subject'), 200))
                         ]
                     ]
                 ],
@@ -440,7 +463,7 @@ class NotificationHelper
                     'type' => 'section',
                     'text' => [
                         'type' => "mrkdwn",
-                        'text' => '*' . __('Error Message:', 'fluent-smtp') . "*\n ```" . self::getErrorMessageFromResponse(self::unserialize(Arr::get($logData, 'response'))) . "```"
+                        'text' => '*' . __('Error Message:', 'fluent-smtp') . "*\n ```" . self::escapeSlack(self::shorten(self::getErrorMessageFromResponse(self::unserialize(Arr::get($logData, 'response'))), 1000)) . "```"
                     ]
                 ],
                 [
@@ -474,8 +497,8 @@ class NotificationHelper
         $content .= __('**Website URL:** ', 'fluent-smtp') . site_url() . "\n";
         $content .= __('**Email Service:** ', 'fluent-smtp') . strtoupper($handler->getSetting('provider')) . "\n";
         $content .= __('**To Email Address:** ', 'fluent-smtp') . $sendingTo . "\n";
-        $content .= __('**Email Subject:** ', 'fluent-smtp') . Arr::get($logData, 'subject') . "\n";
-        $content .= __('**Error Message:** ```', 'fluent-smtp') . self::getErrorMessageFromResponse(self::unserialize(Arr::get($logData, 'response'))) . "```\n";
+        $content .= __('**Email Subject:** ', 'fluent-smtp') . self::shorten(Arr::get($logData, 'subject'), 200) . "\n";
+        $content .= __('**Error Message:** ```', 'fluent-smtp') . self::shorten(self::getErrorMessageFromResponse(self::unserialize(Arr::get($logData, 'response'))), 1000) . "```\n";
         $content .= '[' . self::getLogsLinkLabel($viaFallback) . '](' . $logsUrl . ')';
 
         return $content;
@@ -508,6 +531,172 @@ class NotificationHelper
         $message .= '<a href="' . esc_url($logsUrl) . '">' . self::getLogsLinkLabel($viaFallback) . '</a>';
 
         return $message;
+    }
+
+    /**
+     * The Teams message for a failed email: an Adaptive Card with a button to the log.
+     *
+     * @param \FluentMail\App\Services\Mailer\BaseHandler $handler
+     * @param array $logData
+     * @param bool $viaFallback
+     * @return array
+     */
+    public static function formatTeamsCard($handler, $logData = [], $viaFallback = false)
+    {
+        $facts = [
+            [__('Website URL:', 'fluent-smtp'), site_url()],
+            [__('Email Service:', 'fluent-smtp'), strtoupper($handler->getSetting('provider'))],
+            [__('To Email Address:', 'fluent-smtp'), Arr::get(self::recipients($logData), '0', '')],
+            [__('Email Subject:', 'fluent-smtp'), self::shorten(Arr::get($logData, 'subject'), 200)],
+            [__('Error Message:', 'fluent-smtp'), self::shorten(self::getErrorMessageFromResponse(self::unserialize(Arr::get($logData, 'response'))), 1000)],
+        ];
+
+        $body = [self::teamsText(self::getNotificationHeading($viaFallback), '', 'Large')];
+
+        foreach ($facts as $fact) {
+            $body[] = self::teamsText($fact[1], $fact[0]);
+        }
+
+        return self::teamsCard($body, [
+            [
+                'type'  => 'Action.OpenUrl',
+                'title' => self::getLogsLinkLabel($viaFallback),
+                'url'   => self::getLogsUrl($viaFallback)
+            ]
+        ]);
+    }
+
+    /**
+     * A line of a Teams card. TextRun, because TextBlock reads Markdown and an email subject can come from a visitor.
+     *
+     * @param string $text
+     * @param string $label
+     * @param string $size
+     * @return array
+     */
+    private static function teamsText($text, $label = '', $size = 'Default')
+    {
+        $runs = [];
+
+        if ($label) {
+            $runs[] = ['type' => 'TextRun', 'text' => $label . ' ', 'weight' => 'Bolder'];
+        }
+
+        $runs[] = [
+            'type'   => 'TextRun',
+            'text'   => (string) $text,
+            'size'   => $size,
+            'weight' => $size === 'Default' ? 'Default' : 'Bolder'
+        ];
+
+        return ['type' => 'RichTextBlock', 'inlines' => $runs];
+    }
+
+    /**
+     * The message a Teams Workflows webhook expects around an Adaptive Card.
+     *
+     * @param array $body
+     * @param array $actions
+     * @return array
+     */
+    private static function teamsCard($body, $actions = [])
+    {
+        $card = [
+            '$schema' => 'http://adaptivecards.io/schemas/adaptive-card.json',
+            'type'    => 'AdaptiveCard',
+            'version' => '1.2',
+            'body'    => $body,
+        ];
+
+        if ($actions) {
+            $card['actions'] = $actions;
+        }
+
+        return [
+            'type'        => 'message',
+            'attachments' => [
+                [
+                    'contentType' => 'application/vnd.microsoft.card.adaptive',
+                    'contentUrl'  => null,
+                    'content'     => $card
+                ]
+            ]
+        ];
+    }
+
+    /**
+     * What the webhook channel posts. Every event has the same keys, so a receiver can be set up from a test.
+     *
+     * Receivers depend on these keys. Add to them freely, but raise the version to rename or remove one.
+     *
+     * @param string $event email_failed, email_sent_via_fallback, connection_failed or test.
+     * @param string $title
+     * @param string $message The error, or the whole sentence when no email is involved.
+     * @param string $provider
+     * @param array $logData The failed email's log row.
+     * @return array
+     */
+    public static function formatWebhookPayload($event, $title, $message, $provider = '', $logData = [])
+    {
+        return [
+            'version'  => 1,
+            'event'    => $event,
+            'time'     => gmdate('c'),
+            'title'    => $title,
+            'message'  => $message,
+            'site'     => [
+                'name' => fluentMailSiteTitle(),
+                'url'  => site_url()
+            ],
+            'provider' => (string) $provider,
+            'email'    => [
+                'to'      => self::recipients($logData),
+                'subject' => (string) Arr::get($logData, 'subject', '')
+            ],
+            'logs_url' => self::getLogsUrl($event !== 'email_failed')
+        ];
+    }
+
+    /**
+     * The addresses a logged email was sent to.
+     *
+     * @param array $logData
+     * @return string[]
+     */
+    private static function recipients($logData)
+    {
+        $to = self::unserialize(Arr::get($logData, 'to'));
+
+        if (is_array($to)) {
+            return array_values(array_filter(array_column($to, 'email')));
+        }
+
+        return $to ? [(string) $to] : [];
+    }
+
+    /**
+     * Slack and Discord refuse a message over their length limit, so a long error would lose the whole alert.
+     *
+     * @param string $text
+     * @param int $length
+     * @return string
+     */
+    private static function shorten($text, $length)
+    {
+        $text = (string) $text;
+
+        return mb_strlen($text) > $length ? mb_substr($text, 0, $length - 1) . '…' : $text;
+    }
+
+    /**
+     * Slack reads <...> as a link or a mention, so "<!channel>" in a subject would ping everyone.
+     *
+     * @param string $text
+     * @return string
+     */
+    private static function escapeSlack($text)
+    {
+        return str_replace(['&', '<', '>'], ['&amp;', '&lt;', '&gt;'], (string) $text);
     }
 
     public static function getErrorMessageFromResponse($response)

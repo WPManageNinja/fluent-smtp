@@ -36,6 +36,7 @@ import TelegramNotification from './_TelegramNotification.vue';
 import SlackNotification from './_SlackNotification.vue';
 import DiscordNotification from './_DiscordNotification.vue';
 import PushoverNotification from './_PushoverNotification.vue';
+import WebhookNotification from './_WebhookNotification.vue';
 import ChannelHeader from './_ChannelHeader.vue';
 
 export default {
@@ -46,6 +47,7 @@ export default {
         SlackNotification,
         DiscordNotification,
         PushoverNotification,
+        WebhookNotification,
         ChannelHeader
     },
     props: {
@@ -92,8 +94,9 @@ export default {
                 case 'telegram':
                     return !!settings.status;
                 case 'slack':
-                    return !!settings.webhook_url;
                 case 'discord':
+                case 'teams':
+                case 'webhook':
                     return !!settings.webhook_url;
                 case 'pushover':
                     return !!(settings.api_token && settings.user_key);
@@ -114,7 +117,9 @@ export default {
                 'telegram': 'telegram-notification',
                 'slack': 'slack-notification',
                 'discord': 'discord-notification',
-                'pushover': 'pushover-notification'
+                'pushover': 'pushover-notification',
+                'teams': 'webhook-notification',
+                'webhook': 'webhook-notification'
             };
             return componentMap[channelKey] || null;
         },
