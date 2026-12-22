@@ -326,7 +326,14 @@ Yes. FluentSMTP has a native toSend integration. Create an API key in the toSend
 
 = How do I know if one of my connections has stopped working? =
 
-FluentSMTP checks every connection once a day. If one starts failing, from an expired OAuth token or a revoked API key, it is flagged on the dashboard and sent to your configured notification channels (Telegram, Slack, Discord or Pushover). You can also run <code>wp fluent-smtp health</code> from the command line at any time.
+FluentSMTP checks every connection once a day. If one starts failing, from an expired OAuth token or a revoked API key, it is flagged on the dashboard and sent to your configured notification channels (Slack, Microsoft Teams, Telegram, Discord, Pushover or a webhook). You can also run <code>wp fluent-smtp health</code> from the command line at any time.
+
+= Why do I have to enter my SMTP password or API key again and again? =
+
+FluentSMTP encrypts it with the security keys in your wp-config.php. When those keys change, it can no longer be read. Some security plugins and hosts change them on a schedule. To stop this, add your own keys to wp-config.php, each with a long random value, and then save the connection again:
+
+<code>define('FLUENTMAIL_ENCRYPT_KEY', 'your-long-random-value');</code>
+<code>define('FLUENTMAIL_ENCRYPT_SALT', 'another-long-random-value');</code>
 
 = Can I use FluentSMTP from WP-CLI? =
 

@@ -64,7 +64,7 @@
   "__MAILGUN_REGION": "If you are operating under EU laws, you may be required to use the EU region. More information on Mailgun.com.",
   "__Email_TEXT_PART_Label": "Send a plain text copy alongside each HTML email, for clients that cannot show HTML. Still in beta.",
   "__PASSWORD_ENCRYPT_HELP": "This value is encrypted with your WordPress SALT keys before it is saved.",
-  "__PASSWORD_ENCRYPT_TIP": "Changing your WordPress SALT keys makes this credential unreadable. Enter it again whenever the SALT keys change.",
+  "__PASSWORD_ENCRYPT_TIP": "Changing your WordPress SALT keys makes this credential unreadable, and you have to enter it again. If a security plugin changes them regularly, define FLUENTMAIL_ENCRYPT_KEY and FLUENTMAIL_ENCRYPT_SALT in wp-config.php with your own random values, then save this connection again.",
   "save_connection_error_1": "Please select your email service provider",
   "save_connection_error_2": "Could not verify these credentials. Please check the values above.",
   "__REAL_NOTIFICATION_DESC": "Get a message when an email fails to send, on a channel you already watch. Set up any one of these to start.",

@@ -971,6 +971,7 @@ if (!function_exists('fluentMailSetSettings')) {
         $hasSecretField = false;
 
         if (!empty($settings['use_encrypt'])) {
+            $stored = get_option('fluentmail-settings');
             $encryptedFields = \FluentMail\App\Services\SecretMasker::ENCRYPTED_FIELDS;
             if (!empty($settings['connections']) && is_array($settings['connections'])) {
                 foreach ($settings['connections'] as $key => $connection) {
@@ -983,6 +984,21 @@ if (!function_exists('fluentMailSetSettings')) {
                     }
 
                     foreach (array_keys($encryptedFields[$providerKey]) as $secretFieldKey) {
+                        /*
+                         * False is a secret that could not be decrypted, because the keys in
+                         * wp-config.php changed. Saving something else must not wipe it: the
+                         * keys may come back, and the admin still has to be told about it.
+                         */
+                        if (
+                            isset($connection['provider_settings'][$secretFieldKey]) &&
+                            $connection['provider_settings'][$secretFieldKey] === false &&
+                            !empty($stored['connections'][$key]['provider_settings'][$secretFieldKey])
+                        ) {
+                            $hasSecretField = true;
+                            $settings['connections'][$key]['provider_settings'][$secretFieldKey] = $stored['connections'][$key]['provider_settings'][$secretFieldKey];
+                            continue;
+                        }
+
                         if (empty($connection['provider_settings'][$secretFieldKey])) {
                             continue;
                         }
@@ -1074,17 +1090,11 @@ if (!function_exists('fluentMailEncryptDecrypt')) {
             return $value;
         }
 
-        if (defined('FLUENTMAIL_ENCRYPT_SALT')) {
-            $salt = FLUENTMAIL_ENCRYPT_SALT;
-        } else {
-            $salt = (defined('LOGGED_IN_SALT') && '' !== LOGGED_IN_SALT) ? LOGGED_IN_SALT : 'this-is-a-fallback-salt-but-not-secure';
-        }
+        $wpKey = (defined('LOGGED_IN_KEY') && '' !== LOGGED_IN_KEY) ? LOGGED_IN_KEY : 'this-is-a-fallback-key-but-not-secure';
+        $wpSalt = (defined('LOGGED_IN_SALT') && '' !== LOGGED_IN_SALT) ? LOGGED_IN_SALT : 'this-is-a-fallback-salt-but-not-secure';
 
-        if (defined('FLUENTMAIL_ENCRYPT_KEY')) {
-            $key = FLUENTMAIL_ENCRYPT_KEY;
-        } else {
-            $key = (defined('LOGGED_IN_KEY') && '' !== LOGGED_IN_KEY) ? LOGGED_IN_KEY : 'this-is-a-fallback-key-but-not-secure';
-        }
+        $key = defined('FLUENTMAIL_ENCRYPT_KEY') ? FLUENTMAIL_ENCRYPT_KEY : $wpKey;
+        $salt = defined('FLUENTMAIL_ENCRYPT_SALT') ? FLUENTMAIL_ENCRYPT_SALT : $wpSalt;
 
         if ($type == 'e') {
             $method = 'aes-256-ctr';
@@ -1110,12 +1120,15 @@ if (!function_exists('fluentMailEncryptDecrypt')) {
 
         $raw_value = substr($raw_value, $ivlen);
 
-        $newValue = openssl_decrypt($raw_value, $method, $key, 0, $iv);
-        if (!$newValue || substr($newValue, -strlen($salt)) !== $salt) {
-            return false;
+        // The WordPress keys second: what was saved before FLUENTMAIL_ENCRYPT_* was added to wp-config.php has to stay readable.
+        foreach ([[$key, $salt], [$wpKey, $wpSalt]] as $pair) {
+            $newValue = openssl_decrypt($raw_value, $method, $pair[0], 0, $iv);
+            if ($newValue && substr($newValue, -strlen($pair[1])) === $pair[1]) {
+                return substr($newValue, 0, -strlen($pair[1]));
+            }
         }
 
-        return substr($newValue, 0, -strlen($salt));
+        return false;
     }
 }
 

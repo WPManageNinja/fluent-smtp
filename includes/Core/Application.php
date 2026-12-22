@@ -3,11 +3,13 @@
 namespace FluentMail\Includes\Core;
 
 use ArrayAccess;
+use FluentMail\App\Services\SecretMasker;
 use FluentMail\Includes\View\View;
 use FluentMail\Includes\Core\CoreTrait;
 use FluentMail\Includes\Core\Container;
 use FluentMail\Includes\Request\Request;
 use FluentMail\Includes\Response\Response;
+use FluentMail\Includes\Support\Arr;
 
 final class Application extends Container
 {
@@ -49,23 +51,38 @@ final class Application extends Container
                 return;
             }
 
-            $settings = get_option('fluentmail-settings');
+            $unreadable = [];
 
-            if (!$settings || empty($settings['use_encrypt']) || empty($settings['test'])) {
-                return;
+            foreach ((array) Arr::get(fluentMailGetSettings(), 'connections', []) as $connection) {
+                $settings = (array) Arr::get($connection, 'provider_settings', []);
+
+                if (SecretMasker::isUnreadable($settings)) {
+                    $unreadable[] = Arr::get($connection, 'title') . ' (' . Arr::get($settings, 'sender_email') . ')';
+                }
             }
 
-            $testData = fluentMailEncryptDecrypt($settings['test'], 'd');
-
-            if ($testData == 'test') {
+            if (!$unreadable) {
                 return;
             }
 
             ?>
             <div class="notice notice-warning fluentsmtp_urgent is-dismissible">
                 <p>
-                    <?php esc_html_e('FluentSMTP Plugin may not work properly. Looks like your Authentication unique keys and salts are changed.', 'fluent-smtp'); ?> <a href="<?php echo esc_url(admin_url('options-general.php?page=fluent-mail#/connections')); ?>"><b><?php esc_html_e('Reconfigure SMTP Settings', 'fluent-smtp'); ?></b></a>
+                    <?php
+                    /* translators: %s: the connections, for example "Other SMTP (hello@example.com)" */
+                    echo esc_html(sprintf(__('FluentSMTP cannot read the saved password or API key of %s, because the security keys in wp-config.php changed.', 'fluent-smtp'), implode(', ', $unreadable)));
+                    ?>
+                    <a href="<?php echo esc_url(admin_url('options-general.php?page=fluent-mail#/connections')); ?>"><b><?php esc_html_e('Enter it again', 'fluent-smtp'); ?></b></a>
                 </p>
+                <?php if (!defined('FLUENTMAIL_ENCRYPT_KEY') || !defined('FLUENTMAIL_ENCRYPT_SALT')) : ?>
+                    <p><?php esc_html_e('If this keeps happening, your host or a security plugin changes these keys. Add these two lines to wp-config.php before you enter the password again. FluentSMTP then uses its own keys, which do not change:', 'fluent-smtp'); ?></p>
+                    <pre><?php
+                        foreach (['FLUENTMAIL_ENCRYPT_KEY', 'FLUENTMAIL_ENCRYPT_SALT'] as $name) {
+                            // New random values each time. They are not saved anywhere.
+                            echo esc_html("define('" . $name . "', '" . wp_generate_password(64, false) . "');") . "\n";
+                        }
+                    ?></pre>
+                <?php endif; ?>
             </div>
             <?php
         });

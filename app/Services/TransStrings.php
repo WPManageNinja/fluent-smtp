@@ -474,7 +474,7 @@ class TransStrings
             '__NT_DESC' => __('Looking for a WordPress table plugin for your website? Then you’re in the right place.', 'fluent-smtp'),
             '__NT_DESC_EXT' => __('the best WP table plugin that comes with all the solutions to the problems you face while creating tables on your posts/pages.', 'fluent-smtp'),
             '__PASSWORD_ENCRYPT_HELP' => __('This value is encrypted with your WordPress SALT keys before it is saved.', 'fluent-smtp'),
-            '__PASSWORD_ENCRYPT_TIP' => __('Changing your WordPress SALT keys makes this credential unreadable. Enter it again whenever the SALT keys change.', 'fluent-smtp'),
+            '__PASSWORD_ENCRYPT_TIP' => __('Changing your WordPress SALT keys makes this credential unreadable, and you have to enter it again. If a security plugin changes them regularly, define FLUENTMAIL_ENCRYPT_KEY and FLUENTMAIL_ENCRYPT_SALT in wp-config.php with your own random values, then save this connection again.', 'fluent-smtp'),
             '__PEPIPOST_HELP' => __('Your API key is on the Pepipost settings page - click Show to reveal it:', 'fluent-smtp'),
             '__POSTMARK_CLICK' => __('Adds Postmark\'s link tracking header to each email.', 'fluent-smtp'),
             '__POSTMARK_HELP' => __('Your API key is on the API Tokens tab of your Postmark server:', 'fluent-smtp'),

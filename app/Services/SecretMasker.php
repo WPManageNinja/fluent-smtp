@@ -2,6 +2,8 @@
 
 namespace FluentMail\App\Services;
 
+use FluentMail\Includes\Support\Arr;
+
 /**
  * The contract between the server and the admin app about stored credentials.
  *
@@ -105,6 +107,33 @@ class SecretMasker
      * 3 - plus the SMTP2GO API key, left out when that provider was added.
      */
     const ENCRYPT_VERSION = 3;
+
+    /**
+     * Whether a saved credential of this connection cannot be decrypted, because the keys in wp-config.php changed.
+     *
+     * fluentMailGetSettings() returns false for such a field. An empty string is a field with nothing saved.
+     *
+     * @param array $connection The connection's provider_settings.
+     * @return bool
+     */
+    public static function isUnreadable($connection)
+    {
+        // Not in use, so nothing is missing.
+        if (Arr::get($connection, 'key_store') === 'wp_config' || Arr::get($connection, 'auth') === 'no') {
+            return false;
+        }
+
+        $provider = (string) Arr::get($connection, 'provider');
+        $fields = isset(static::ENCRYPTED_FIELDS[$provider]) ? static::ENCRYPTED_FIELDS[$provider] : [];
+
+        foreach (array_keys($fields) as $field) {
+            if (Arr::get($connection, $field) === false) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /**
      * The connection fields that are stored encrypted, per provider.

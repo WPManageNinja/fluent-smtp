@@ -6,6 +6,7 @@ use Exception;
 use InvalidArgumentException;
 use FluentMail\App\Models\Logger;
 use FluentMail\App\Models\Settings;
+use FluentMail\App\Services\SecretMasker;
 use FluentMail\Includes\Support\Arr;
 use FluentMail\Includes\Core\Application;
 use FluentMail\App\Services\Mailer\Manager;
@@ -862,6 +863,11 @@ class BaseHandler
             // The handler can serve the next send too, so the hint is taken, not read.
             $hint = $this->hint;
             $this->hint = '';
+
+            // The service only says that the login is wrong.
+            if (SecretMasker::isUnreadable($this->settings)) {
+                $hint = __('The saved password or API key cannot be read, because the security keys in wp-config.php changed. Enter it again in this connection.', 'fluent-smtp');
+            }
 
             if ($hint) {
                 $errorResponse['hint'] = $hint;
