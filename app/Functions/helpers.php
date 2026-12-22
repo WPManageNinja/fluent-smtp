@@ -1124,8 +1124,8 @@ if (!function_exists('fluentMailEncryptDecrypt')) {
 
         $raw_value = substr($raw_value, $ivlen);
 
-        // The WordPress keys second: what was saved before FLUENTMAIL_ENCRYPT_* was added to wp-config.php has to stay readable.
-        foreach ([[$key, $salt], [$wpKey, $wpSalt]] as $pair) {
+        // What was saved before one or both of FLUENTMAIL_ENCRYPT_* were added to wp-config.php has to stay readable.
+        foreach ([[$key, $salt], [$wpKey, $wpSalt], [$key, $wpSalt], [$wpKey, $salt]] as $pair) {
             $newValue = openssl_decrypt($raw_value, $method, $pair[0], 0, $iv);
             if ($newValue && substr($newValue, -strlen($pair[1])) === $pair[1]) {
                 return substr($newValue, 0, -strlen($pair[1]));

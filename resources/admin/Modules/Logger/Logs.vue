@@ -567,7 +567,8 @@ export default {
         sendResendBulk(selectedIds) {
             this.loading = true;
             this.$post('logs/retry-bulk', {
-                log_ids: selectedIds
+                log_ids: selectedIds,
+                failed_ids: (this.logs || []).filter(row => row.status === 'failed' && selectedIds.includes(row.id)).map(row => row.id)
             }).then(res => {
                 if (res.data.without_attachments) {
                     this.$notify.warning({

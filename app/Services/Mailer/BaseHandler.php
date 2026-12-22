@@ -177,8 +177,8 @@ class BaseHandler
             return !in_array($curlError, [1, 2, 3, 4, 5, 6, 7, 35, 51, 53, 54, 58, 59, 60, 66, 77, 80, 82, 83, 90, 91, 97, 98], true);
         }
 
-        // Without cURL, WordPress uses fsockopen().
-        return (bool) preg_match('/timed out after .* bytes|fsocket timed out|empty reply|(recv|send) failure|SSL_(read|write)|transfer closed|HTTP\/2 stream|connection died/i', $message);
+        // Without cURL, WordPress uses fsockopen() and Google's library uses PHP streams.
+        return (bool) preg_match('/could not be parsed|header\/body separator|while creating the response|timed out after .* bytes|fsocket timed out|empty reply|(recv|send) failure|SSL_(read|write)|transfer closed|HTTP\/2 stream|connection died/i', $message);
     }
 
     /**
@@ -1166,8 +1166,13 @@ class BaseHandler
         $extra = (array) maybe_unserialize($extra);
         $extra['first_from'] = $row['from'];
 
-        if (Arr::get((array) $row['extra'], 'no_retry') === self::MAYBE_ACCEPTED) {
+        $firstReason = Arr::get((array) $row['extra'], 'no_retry');
+
+        if ($firstReason === self::MAYBE_ACCEPTED) {
             $extra['no_retry'] = self::MAYBE_ACCEPTED;
+        } elseif ($firstReason !== self::REFUSED && Arr::get($extra, 'no_retry') === self::REFUSED) {
+            // Refused by the fallback connection only. The first one can still take it later.
+            unset($extra['no_retry']);
         }
 
         return serialize($extra);

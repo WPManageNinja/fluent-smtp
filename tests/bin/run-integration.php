@@ -63,6 +63,10 @@ try {
             // The file before may have replaced the block on outside requests, or removed it.
             FsmtpTest::interceptHttp();
             wp_set_current_user($adminId);
+            // A send that fails in another test must not change the site's own queue and cron.
+            'auto-retry.php' === basename($file)
+                ? remove_filter('fluentsmtp_should_auto_retry', '__return_false', PHP_INT_MAX)
+                : add_filter('fluentsmtp_should_auto_retry', '__return_false', PHP_INT_MAX);
             $suite = require $file;
             if (!is_callable($suite)) {
                 throw new RuntimeException(basename($file) . ' must return a callable.');

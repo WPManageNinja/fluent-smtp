@@ -203,7 +203,8 @@ class AutoRetry
         $failuresInRow = 0;
         $nextRun = 0;
         $firstWaiting = 0;
-        $newestId = $isDaily ? $this->logger->newestId() : 0;
+        // An email that is failing at this moment is not in the queue yet. After an hour it is, or never will be.
+        $settledId = $isDaily ? $this->logger->newestIdBefore(time() - HOUR_IN_SECONDS) : 0;
         $lastId = $from - 1;
 
         while ($waiting = $this->logger->waitingForRetry($lastId)) {
@@ -250,7 +251,7 @@ class AutoRetry
 
         if ($isDaily) {
             $isInUse = self::isOn() || $firstWaiting;
-            update_option(self::FROM_OPTION, $isInUse ? max(1, ($firstWaiting ?: $newestId) - self::LOOK_BACK) : 0, false);
+            update_option(self::FROM_OPTION, $isInUse ? max(1, $firstWaiting ? min($firstWaiting, $settledId) : $settledId) : 0, false);
         }
 
         if ($nextRun) {
@@ -290,7 +291,7 @@ class AutoRetry
             return $this->giveUp($row, $state, __('Automatic retry was turned off before this email was sent.', 'fluent-smtp'));
         }
 
-        if ($row['created_at'] < wp_date('Y-m-d H:i:s', time() - self::MAX_AGE)) {
+        if ($row['created_at'] < get_date_from_gmt(gmdate('Y-m-d H:i:s', time() - self::MAX_AGE))) {
             return $this->giveUp($row, $state, __('The automatic retries did not run in time, so this email was not tried again.', 'fluent-smtp'));
         }
 
@@ -412,7 +413,14 @@ class AutoRetry
                     break;
                 }
 
-                $result = array_merge($result, $failure ?: ['no_retry' => '']);
+                $failure = $failure ?: ['no_retry' => ''];
+
+                // Refused by the fallback connection only. The first one can still take it later.
+                if ($index && $failure['no_retry'] === BaseHandler::REFUSED && $result['no_retry'] !== BaseHandler::REFUSED) {
+                    $failure['no_retry'] = '';
+                }
+
+                $result = array_merge($result, $failure);
 
                 if ($result['no_retry'] === BaseHandler::MAYBE_ACCEPTED) {
                     break;

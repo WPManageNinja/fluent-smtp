@@ -24,10 +24,12 @@ use PHPMailer\PHPMailer\SMTP;
  * client_send(), which is not touched here.
  *
  * It also stops waiting for a server that does not answer. PHPMailer waits up
- * to 300 seconds for the connection and again for each reply, long enough for
- * the page to time out before the fallback connection gets its turn. A site
- * that needs longer sets PHPMailer's Timeout from phpmailer_init, and both
- * waits follow it.
+ * to 300 seconds for the connection and again for the greeting, long enough for
+ * the page to time out before the fallback connection gets its turn. A server
+ * that has greeted works, and may be slow for a reason, such as checking the
+ * recipient with another server. It gets as long as PHPMailer gives it. A site
+ * that needs longer before that sets PHPMailer's Timeout from phpmailer_init to
+ * anything but 300, and both waits follow it.
  *
  * Installed with PHPMailer::setSMTPInstance(). It relies on connect(),
  * recipient(), data() and quit() (public), errorHandler() and get_lines()
@@ -37,7 +39,7 @@ use PHPMailer\PHPMailer\SMTP;
 class ServerReplies extends SMTP
 {
     /**
-     * PHPMailer's own Timeout and Timelimit. A Timeout with this value was not chosen by the site.
+     * PHPMailer's own Timeout. One with this value was not chosen by the site.
      */
     const PHPMAILER_TIMEOUT = 300;
 
@@ -47,9 +49,9 @@ class ServerReplies extends SMTP
     const CONNECT_TIMEOUT = 15;
 
     /**
-     * Seconds to wait for each reply, except the one that accepts the message. See data().
+     * Seconds to wait for the server's greeting, and for its answer to QUIT. Many web servers give up on a page after 60.
      */
-    const REPLY_TIMEOUT = 30;
+    const GREETING_TIMEOUT = 45;
 
     /**
      * Seconds the server left a command unanswered before the connection was given up, 0 when it did not.
@@ -116,49 +118,46 @@ class ServerReplies extends SMTP
             @set_time_limit($timeout);
         }
 
+        $timelimit = $this->Timelimit;
+
         if (self::PHPMAILER_TIMEOUT === $timeout) {
             $timeout = static::CONNECT_TIMEOUT;
-            $this->Timelimit = static::REPLY_TIMEOUT;
+            $this->Timelimit = min($timelimit, static::GREETING_TIMEOUT);
         } else {
-            $this->Timelimit = max($timeout, static::REPLY_TIMEOUT);
+            $this->Timelimit = min($timelimit, max($timeout, static::GREETING_TIMEOUT));
         }
 
         $this->greeted = false;
 
-        return $this->greeted = parent::connect($host, $port, $timeout, $options);
+        try {
+            return $this->greeted = parent::connect($host, $port, $timeout, $options);
+        } finally {
+            $this->Timelimit = $timelimit;
+        }
     }
 
     /**
-     * Send the message, waiting as long as PHPMailer does for the server to accept it.
-     *
-     * A server can take the message and be slow to say so. Giving up on it early
-     * would log a delivered email as failed, and the fallback connection would
-     * send it a second time.
+     * Send the message, and note how that ended.
      *
      * @param string $msg_data
      * @return bool
      */
     public function data($msg_data)
     {
-        $timelimit = $this->Timelimit;
-        $this->Timelimit = max($timelimit, self::PHPMAILER_TIMEOUT);
         $this->messageOutcome = BaseHandler::MAYBE_ACCEPTED;
 
-        try {
-            $accepted = parent::data($msg_data);
-            $code = (int) $this->getError()['smtp_code'];
+        $accepted = parent::data($msg_data);
+        $error = $this->getError();
+        $code = (int) $error['smtp_code'];
 
-            // Only a refusal the server sent proves that it did not take the message.
-            if (!$accepted && $code >= 400) {
-                $this->messageOutcome = $code >= 500 ? BaseHandler::REFUSED : '';
-                // The recipients it took before did not get it either, and can later.
-                $this->refusedRecipients['now']++;
-            }
-
-            return $accepted;
-        } finally {
-            $this->Timelimit = $timelimit;
+        // Two things prove that the server did not take the message: it refused, or it never said that it is ready for it.
+        if (!$accepted && ($code >= 400 || in_array($error['error'], ['DATA command failed', 'Called DATA without being connected'], true))) {
+            $this->messageOutcome = $code >= 500 ? BaseHandler::REFUSED : '';
+            // The recipients it took before did not get it either, and can later.
+            $this->refusedRecipients['now']++;
         }
+
+        return $accepted;
     }
 
     /**
@@ -236,9 +235,12 @@ class ServerReplies extends SMTP
     {
         $this->noteState();
 
-        // An unanswered QUIT is not what failed the send.
+        // An unanswered QUIT is not what failed the send, and nothing depends on its answer.
         $unansweredFor = $this->unansweredFor;
+        $timelimit = $this->Timelimit;
+        $this->Timelimit = min($timelimit, static::GREETING_TIMEOUT);
         $closed = parent::quit($close_on_error);
+        $this->Timelimit = $timelimit;
         $this->unansweredFor = $unansweredFor;
 
         return $closed;
@@ -334,6 +336,10 @@ class ServerReplies extends SMTP
      */
     public function hint($usesLogin)
     {
+        if ($this->unansweredFor && BaseHandler::MAYBE_ACCEPTED === $this->messageOutcome) {
+            return __('The server got the message but did not confirm it, so the email may have been delivered. Ask the recipient before you send it again.', 'fluent-smtp');
+        }
+
         if ($this->unansweredFor) {
             return $this->greeted
                 ? __('The server stopped answering. It may be overloaded. Send again in a few minutes, and ask your email service if it keeps happening.', 'fluent-smtp')

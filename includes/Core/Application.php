@@ -74,10 +74,10 @@ final class Application extends Container
                     ?>
                     <a href="<?php echo esc_url(admin_url('options-general.php?page=fluent-mail#/connections')); ?>"><b><?php esc_html_e('Enter it again', 'fluent-smtp'); ?></b></a>
                 </p>
-                <?php if (!defined('FLUENTMAIL_ENCRYPT_KEY') || !defined('FLUENTMAIL_ENCRYPT_SALT')) : ?>
-                    <p><?php esc_html_e('If this keeps happening, your host or a security plugin changes these keys. Add these two lines to wp-config.php before you enter the password again. FluentSMTP then uses its own keys, which do not change:', 'fluent-smtp'); ?></p>
+                <?php if ($missing = array_filter(['FLUENTMAIL_ENCRYPT_KEY', 'FLUENTMAIL_ENCRYPT_SALT'], function ($name) { return !defined($name); })) : ?>
+                    <p><?php esc_html_e('If this keeps happening, your host or a security plugin changes these keys. Add this to wp-config.php before you enter the password again. FluentSMTP then uses its own keys, which do not change:', 'fluent-smtp'); ?></p>
                     <pre><?php
-                        foreach (['FLUENTMAIL_ENCRYPT_KEY', 'FLUENTMAIL_ENCRYPT_SALT'] as $name) {
+                        foreach ($missing as $name) {
                             // New random values each time. They are not saved anywhere.
                             echo esc_html("define('" . $name . "', '" . wp_generate_password(64, false) . "');") . "\n";
                         }

@@ -207,13 +207,16 @@ return function () {
             . "echo wp_json_encode(['read' => array_map(function (\$v) { return fluentMailEncryptDecrypt(\$v, 'd'); }, " . var_export([
                 'before' => fluentMailEncryptDecrypt('suite-password'),
                 'after'  => $encrypt('suite-password', 'suite-key', 'suite-salt'),
+                // Saved while only one of the two was there.
+                'key'    => $encrypt('suite-password', 'suite-key', LOGGED_IN_SALT),
+                'salt'   => $encrypt('suite-password', LOGGED_IN_KEY, 'suite-salt'),
                 'other'  => $encrypt('suite-password', 'other-key', 'other-salt'),
             ], true) . "), 'new' => fluentMailEncryptDecrypt('suite-new')]);";
         $result = FsmtpTest::wpCli(['eval', $code], ['FSMTP_SUITE_SETTINGS_B64' => base64_encode(wp_json_encode(['misc' => ['simulate_emails' => 'yes']]))]);
         FsmtpTest::assertSame(1, preg_match('/^\{"read".*$/m', $result['stdout'], $line), 'child output: ' . $result['output']);
         $seen = json_decode($line[0], true);
 
-        FsmtpTest::assertSame(['before' => 'suite-password', 'after' => 'suite-password', 'other' => false], $seen['read'], 'what is readable');
+        FsmtpTest::assertSame(['before' => 'suite-password', 'after' => 'suite-password', 'key' => 'suite-password', 'salt' => 'suite-password', 'other' => false], $seen['read'], 'what is readable');
         // Saved with the plugin's own keys only, so the next change of the WordPress keys does not matter.
         $raw = base64_decode($seen['new']);
         FsmtpTest::assertSame('suite-newsuite-salt', openssl_decrypt(substr($raw, 16), 'aes-256-ctr', 'suite-key', 0, substr($raw, 0, 16)), 'new values use the new keys');

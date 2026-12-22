@@ -218,14 +218,11 @@ return function () {
             };
             $model = new Settings();
             // A key that another plugin, or a later version, has stored.
-            $model->updateMiscSettings(array_merge($baseMisc(), ['suite_stored' => 'keep']));
+            $model->updateMiscSettings(array_merge($baseMisc(), ['suite_stored' => ['mode' => 'keep', 'limit' => '50']]));
 
             $posted = array_merge($model->getMisc(), ['auto_retry' => 'yes', 'send_as_text' => 'yes', 'default_connection' => null, 'fallback_connection' => null]);
             FsmtpTest::assertAjaxHealthy(FsmtpTest::ajax('POST', '/misc-settings', ['settings' => array_merge($posted, ['suite_unknown' => 'x'])]), 'save');
             FsmtpTest::assertSame($posted, $stored(), 'saved settings');
-
-            FsmtpTest::assertAjaxHealthy(FsmtpTest::ajax('POST', '/misc-settings', ['settings' => array_merge($posted, ['log_emails' => ['x' => 'y']])]), 'save with a list as a value');
-            FsmtpTest::assertSame('yes', $model->getMisc()['log_emails'], 'a list falls back to the default');
 
             $before = $stored();
             foreach ([['settings' => 'x'], []] as $input) {
@@ -936,6 +933,38 @@ return function () {
 
             wp_cache_delete('fluentmail-settings', 'options');
             FsmtpTest::assertSame($blob, get_option('fluentmail-settings'), 'stored settings');
+        });
+    });
+
+    FsmtpTest::case('the daily task does not write the settings of a site that has nothing to encrypt', function () use ($withOptionTransaction, $smtp2goBlob) {
+        $withOptionTransaction(function () use ($smtp2goBlob) {
+            list($blob, $smtp2goKey) = $smtp2goBlob(true);
+            $withoutEncryption = $blob;
+            $withoutEncryption['connections'][$smtp2goKey]['provider_settings']['disable_encryption'] = 'yes';
+            unset($blob['connections'][$smtp2goKey]);
+
+            foreach (['no SMTP2GO' => $blob, 'encryption turned off' => $withoutEncryption] as $label => $stored) {
+                update_option('fluentmail-settings', $stored);
+                FsmtpTest::assertSame(false, (new Settings())->upgradeEncryption(), $label);
+                FsmtpTest::assertSame($stored, get_option('fluentmail-settings'), $label . ': stored settings');
+            }
+        });
+    });
+
+    FsmtpTest::case('the upgrade of the SMTP2GO key keeps an access token that was saved since the daily task began', function () use ($withOptionTransaction, $smtp2goBlob) {
+        $withOptionTransaction(function () use ($smtp2goBlob) {
+            global $wpdb;
+            list($blob, , $sendgridKey) = $smtp2goBlob(true);
+            update_option('fluentmail-settings', $blob);
+            get_option('fluentmail-settings');
+
+            // Another request saves; this one still has the old settings in its cache.
+            $newer = $blob;
+            $newer['connections'][$sendgridKey]['provider_settings']['api_key'] = fluentMailEncryptDecrypt('SG.newer', 'e');
+            $wpdb->update($wpdb->options, ['option_value' => serialize($newer)], ['option_name' => 'fluentmail-settings']);
+
+            FsmtpTest::assertSame(true, (bool) (new Settings())->upgradeEncryption(), 'upgraded');
+            FsmtpTest::assertSame('SG.newer', Arr::get(fluentMailGetSettings([], false), 'connections.' . $sendgridKey . '.provider_settings.api_key'), 'the newer key');
         });
     });
 };

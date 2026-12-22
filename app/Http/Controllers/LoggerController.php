@@ -131,7 +131,10 @@ class LoggerController extends Controller
                 ]);
             }
 
-            throw new \Exception(esc_html__('Something went wrong.', 'fluent-smtp'), 400);
+            return $this->sendError([
+                'message'    => __('Something went wrong.', 'fluent-smtp'),
+                'next_retry' => ''
+            ], 400);
 
         } catch (\Exception $e) {
             return $this->sendError([
@@ -401,20 +404,23 @@ class LoggerController extends Controller
         $this->verify();
         $logIds = $request->get('log_ids', []);
 
-        // A long list takes a while, and an automatic retry can send one of these before its turn.
+        // An automatic retry can send one of these after the page was loaded, or before its turn comes.
+        $shownAsFailed = array_map('intval', (array) $request->get('failed_ids', []));
         $failedAtStart = [];
         foreach ($logIds as $logId) {
             $log = $logger->find($logId);
-            $failedAtStart[$logId] = $log && $log['status'] === Logger::STATUS_FAILED;
+            $failedAtStart[$logId] = in_array((int) $logId, $shownAsFailed, true) || ($log && $log['status'] === Logger::STATUS_FAILED);
         }
 
         $failedCount = 0;
         $failedInitiated = 0;
         $successCount = 0;
         $withoutAttachments = 0;
+        $sentMeanwhile = 0;
         foreach ($logIds as $logId) {
             try {
                 if ($failedAtStart[$logId] && ($log = $logger->find($logId)) && $log['status'] === Logger::STATUS_SENT) {
+                    $sentMeanwhile++;
                     continue;
                 }
 
@@ -443,6 +449,11 @@ class LoggerController extends Controller
                 ),
                 $withoutAttachments
             );
+        }
+
+        if ($sentMeanwhile) {
+            /* translators: %d: number of emails */
+            $message .= sprintf(__(' %d had already been sent by an automatic retry, and did not go out again.', 'fluent-smtp'), $sentMeanwhile);
         }
 
         if ($failedCount) {

@@ -162,6 +162,39 @@ class Settings
             return false;
         }
 
+        // Without use_encrypt every field is still plain text.
+        $version = empty($stored['use_encrypt']) ? 0 : (int) Arr::get($stored, 'encrypt_version', 1);
+        $isNeeded = false;
+
+        foreach ($stored['connections'] as $connection) {
+            $settings = (array) Arr::get($connection, 'provider_settings', []);
+
+            if (Arr::get($settings, 'disable_encryption') === 'yes') {
+                continue;
+            }
+
+            foreach (Arr::get(SecretMasker::ENCRYPTED_FIELDS, Arr::get($settings, 'provider'), []) as $field => $since) {
+                if ($since <= $version || empty($settings[$field])) {
+                    continue;
+                }
+
+                // Nobody asked for this write, so it must not cost a key.
+                if (fluentMailEncryptDecrypt(fluentMailEncryptDecrypt($settings[$field], 'e'), 'd') !== (string) $settings[$field]) {
+                    return false;
+                }
+
+                $isNeeded = true;
+            }
+        }
+
+        if (!$isNeeded) {
+            return false;
+        }
+
+        // The daily task can run for a while, and another request can have saved a new access token since it began.
+        wp_cache_delete('alloptions', 'options');
+        wp_cache_delete($this->optionName, 'options');
+
         return fluentMailSetSettings(fluentMailGetSettings([], false));
     }
 

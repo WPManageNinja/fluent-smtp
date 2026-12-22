@@ -189,11 +189,7 @@ class SettingsController extends Controller
         }
 
         // getMisc() has every known key, and the ones an older version or another plugin has stored.
-        $misc = array_filter(array_intersect_key($misc, $settings->getMisc()), function ($value) {
-            return !is_array($value);
-        });
-
-        $settings->updateMiscSettings($misc);
+        $settings->updateMiscSettings(array_intersect_key($misc, $settings->getMisc()));
         $this->sendSuccess([
             'message' => __('General settings saved.', 'fluent-smtp')
         ]);

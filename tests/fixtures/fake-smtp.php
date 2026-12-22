@@ -228,6 +228,10 @@ while (true) {
                 continue;
             }
             $say('rcpt' === $mode || ('busy' === $mode && $rcptCount > 1) || false !== stripos($line, '<refused@') ? '550 5.1.1 <to@example.test>: Recipient address rejected: User unknown in virtual mailbox table' : '250 2.1.5 Ok');
+        } elseif ('DATA' === $cmd && 'data' === $customAt) {
+            if ($custom('data')) {
+                break;
+            }
         } elseif ('DATA' === $cmd) {
             $say('354 End data with <CR><LF>.<CR><LF>');
             $inData = true;
