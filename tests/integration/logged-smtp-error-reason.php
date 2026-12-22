@@ -10,9 +10,6 @@ return function () {
      * the log row. Each case starts tests/fixtures/fake-smtp.php, which
      * refuses at one stage, and sends through the real SMTP handler on the
      * global PHPMailer, the object a bulk session tracks.
-     *
-     * Named to sort before the resend tests: a resend defines
-     * FLUENTMAIL_LOG_OFF, after which no log row is written in this process.
      */
     FsmtpTest::requirePhpMailer();
     $originalMailer = isset($GLOBALS['phpmailer']) ? $GLOBALS['phpmailer'] : null;

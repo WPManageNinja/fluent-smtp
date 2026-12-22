@@ -85,10 +85,9 @@ return function () {
     };
 
     try {
-        // Runs first: every resend defines FLUENTMAIL_LOG_OFF for the rest of the request.
         FsmtpTest::case('a real send logs an in-memory attachment without its data', function () use ($pdfPath, $inMemory) {
             if (defined('FLUENTMAIL_LOG_OFF')) {
-                FsmtpTest::skip('an earlier resend in this process turned logging off (FLUENTMAIL_LOG_OFF)');
+                FsmtpTest::skip('logging is turned off in this process (FLUENTMAIL_LOG_OFF)');
                 return;
             }
             global $wpdb;

@@ -29,6 +29,7 @@ return array(
     'FluentMail\\App\\Models\\Settings' => $baseDir . '/app/Models/Settings.php',
     'FluentMail\\App\\Models\\Traits\\SendTestEmailTrait' => $baseDir . '/app/Models/Traits/SendTestEmailTrait.php',
     'FluentMail\\App\\Services\\CliHandler' => $baseDir . '/app/Services/CliHandler.php',
+    'FluentMail\\App\\Services\\AutoRetry' => $baseDir . '/app/Services/AutoRetry.php',
     'FluentMail\\App\\Services\\ConnectionHealth' => $baseDir . '/app/Services/ConnectionHealth.php',
     'FluentMail\\App\\Services\\ConnectionSaver' => $baseDir . '/app/Services/ConnectionSaver.php',
     'FluentMail\\App\\Services\\Converter' => $baseDir . '/app/Services/Converter.php',

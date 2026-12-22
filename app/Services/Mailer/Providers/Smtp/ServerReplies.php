@@ -2,6 +2,7 @@
 
 namespace FluentMail\App\Services\Mailer\Providers\Smtp;
 
+use FluentMail\App\Services\Mailer\BaseHandler;
 use PHPMailer\PHPMailer\SMTP;
 
 /**
@@ -65,6 +66,21 @@ class ServerReplies extends SMTP
     protected $greeted = false;
 
     /**
+     * How the message itself ended: '' when it was not handed over or was refused for now,
+     * else one of BaseHandler's MAYBE_ACCEPTED and REFUSED.
+     *
+     * @var string
+     */
+    protected $messageOutcome = '';
+
+    /**
+     * How many recipients the server refused, for now (4xx) and for good (5xx).
+     *
+     * @var array{now: int, good: int}
+     */
+    protected $refusedRecipients = ['now' => 0, 'good' => 0];
+
+    /**
      * PHPMailer's error and the server's last reply, noted at a refused recipient or before QUIT, last three.
      *
      * @var array<int, array{error: array, reply: string}>
@@ -126,9 +142,18 @@ class ServerReplies extends SMTP
     {
         $timelimit = $this->Timelimit;
         $this->Timelimit = max($timelimit, self::PHPMAILER_TIMEOUT);
+        $this->messageOutcome = BaseHandler::MAYBE_ACCEPTED;
 
         try {
-            return parent::data($msg_data);
+            $accepted = parent::data($msg_data);
+            $code = (int) $this->getError()['smtp_code'];
+
+            // Only a refusal the server sent proves that it did not take the message.
+            if (!$accepted && $code >= 400) {
+                $this->messageOutcome = $code >= 500 ? BaseHandler::REFUSED : '';
+            }
+
+            return $accepted;
         } finally {
             $this->Timelimit = $timelimit;
         }
@@ -171,11 +196,32 @@ class ServerReplies extends SMTP
     {
         $accepted = parent::recipient($address, $dsn);
 
-        if (!$accepted && (int) $this->getError()['smtp_code'] >= 400) {
+        $code = (int) $this->getError()['smtp_code'];
+
+        if (!$accepted && $code >= 400) {
             $this->noteState();
+            $this->refusedRecipients[$code >= 500 ? 'good' : 'now']++;
         }
 
         return $accepted;
+    }
+
+    /**
+     * Why a send that failed must not be tried again: '' when it can be, else
+     * one of BaseHandler's MAYBE_ACCEPTED and REFUSED.
+     *
+     * A server can refuse some recipients and still deliver to the others. The
+     * send then fails, and trying again would send those others a second copy.
+     *
+     * @return string
+     */
+    public function noRetryReason()
+    {
+        if ($this->messageOutcome) {
+            return $this->messageOutcome;
+        }
+
+        return $this->refusedRecipients['good'] && !$this->refusedRecipients['now'] ? BaseHandler::REFUSED : '';
     }
 
     /**
@@ -236,6 +282,8 @@ class ServerReplies extends SMTP
         $this->refusals = [];
         $this->connectionWarnings = [];
         $this->unansweredFor = 0;
+        $this->messageOutcome = '';
+        $this->refusedRecipients = ['now' => 0, 'good' => 0];
         $this->setError('');
         $this->last_reply = '';
     }

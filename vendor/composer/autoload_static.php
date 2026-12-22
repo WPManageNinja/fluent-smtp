@@ -49,6 +49,7 @@ class ComposerStaticInit9b719a7d374be78de74c2068943692fe
         'FluentMail\\App\\Models\\Settings' => __DIR__ . '/../..' . '/app/Models/Settings.php',
         'FluentMail\\App\\Models\\Traits\\SendTestEmailTrait' => __DIR__ . '/../..' . '/app/Models/Traits/SendTestEmailTrait.php',
         'FluentMail\\App\\Services\\CliHandler' => __DIR__ . '/../..' . '/app/Services/CliHandler.php',
+        'FluentMail\\App\\Services\\AutoRetry' => __DIR__ . '/../..' . '/app/Services/AutoRetry.php',
         'FluentMail\\App\\Services\\ConnectionHealth' => __DIR__ . '/../..' . '/app/Services/ConnectionHealth.php',
         'FluentMail\\App\\Services\\ConnectionSaver' => __DIR__ . '/../..' . '/app/Services/ConnectionSaver.php',
         'FluentMail\\App\\Services\\Converter' => __DIR__ . '/../..' . '/app/Services/Converter.php',

@@ -41,6 +41,7 @@ Fluent SMTP is the fastest and most advanced WordPress Mail SMTP plugin on the m
 * Email Routing to multiple email connections
 * Connect with Any Email Service Providers
 * Fallback Email Connection
+* Automatic Retry of Failed Emails
 * Email Logging
 * Resend Emails to any recipient, with full resend history
 * Detailed Reporting

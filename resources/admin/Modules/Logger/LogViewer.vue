@@ -50,6 +50,14 @@
                             </span>
                         </div>
                     </li>
+                    <li v-if="log.status == 'failed' && log.next_retry">
+                        <div class="item_header">{{ $t('Next Automatic Retry') }}:</div>
+                        <div class="item_content">{{ $dateFormat(log.next_retry, 'DD MMM YYYY LT') }}</div>
+                    </li>
+                    <li v-if="automaticRetries">
+                        <div class="item_header">{{ $t('Automatic Retries') }}:</div>
+                        <div class="item_content">{{ automaticRetries }}</div>
+                    </li>
                     <li>
                         <div class="item_header">{{ $t('Date') }}:</div>
                         <div class="item_content">{{ $dateFormat(log.created_at, 'DD MMM YYYY LT') }}</div>
@@ -473,6 +481,12 @@ export default {
                 ms: this.formatSendTime(record.ms),
                 to: Array.isArray(record.to) ? record.to.join(', ') : String(record.to || '')
             })).reverse();
+        },
+        // How many tries were made, 0 when the email was never tried again.
+        automaticRetries() {
+            const state = this.log && this.log.extra ? this.log.extra.auto_retry : null;
+
+            return state ? Number(state.tries) || 0 : 0;
         },
         sendTime() {
             return this.formatSendTime(this.log && this.log.extra ? this.log.extra.send_time_ms : null);

@@ -260,6 +260,10 @@ class Logger extends Model
              */
             $result[$key]['subject'] = wp_unslash($result[$key]['subject']);
 
+            // In the site's time, like created_at.
+            $retryAt = is_array($result[$key]['extra']) ? (int) Arr::get($result[$key]['extra'], 'retry_at') : 0;
+            $result[$key]['next_retry'] = $retryAt && $result[$key]['status'] === self::STATUS_FAILED ? wp_date('Y-m-d H:i:s', $retryAt) : '';
+
             if (array_key_exists('attachments', $result[$key])) {
                 $result[$key]['attachment_list'] = static::describeAttachments($result[$key]['attachments']);
                 $result[$key]['attachments'] = BaseHandler::attachmentsForLog($result[$key]['attachments']);
@@ -612,7 +616,7 @@ class Logger extends Model
         return (array)$row;
     }
 
-    public function resendEmailFromLog($id, $type = 'retry', $recipients = [])
+    public function resendEmailFromLog($id, $type = 'retry', $recipients = [], $from = '')
     {
         $email = $this->find($id);
 
@@ -747,7 +751,7 @@ class Logger extends Model
         }
 
         $headers = array_merge($headers, [
-            'From: ' . $email['from']
+            'From: ' . ($from ?: $email['from'])
         ]);
 
         if ($hasCustomRecipients) {
@@ -773,10 +777,6 @@ class Logger extends Model
         }
 
         try {
-            if (!defined('FLUENTMAIL_LOG_OFF')) {
-                define('FLUENTMAIL_LOG_OFF', true);
-            }
-
             $startedAt = microtime(true);
 
             // wp_mail() names an embed after its path and detects its type; give the
@@ -795,14 +795,17 @@ class Logger extends Model
             add_filter('wp_mail_embed_args', $embedArgs);
 
             try {
-                $result = wp_mail(
-                    $to,
-                    $email['subject'],
-                    $email['body'],
-                    $headers,
-                    $wpMailAttachments,
-                    $wpMailEmbeds
-                );
+                // Only for this email: the same process can still send others, such as a cron run.
+                $result = BaseHandler::withoutLogging(function () use ($to, $email, $headers, $wpMailAttachments, $wpMailEmbeds) {
+                    return wp_mail(
+                        $to,
+                        $email['subject'],
+                        $email['body'],
+                        $headers,
+                        $wpMailAttachments,
+                        $wpMailEmbeds
+                    );
+                });
             } finally {
                 remove_filter('wp_mail_embed_args', $embedArgs);
             }
@@ -816,6 +819,10 @@ class Logger extends Model
 
             if (!$result && $type == 'check_realtime' && $email['status'] == 'failed') {
                 $updateData['status'] = 'failed';
+            }
+
+            if ($result && $from) {
+                $updateData['from'] = $from;
             }
 
             if ($type == 'resend') {
@@ -899,6 +906,55 @@ class Logger extends Model
     public function updateLog($data, $where)
     {
         return $this->db->update($this->table, $data, $where);
+    }
+
+    /**
+     * Change `extra` of a failed email, unless another process changed the row since it was read.
+     *
+     * @param int   $id
+     * @param array $old As find() returned it.
+     * @param array $new
+     * @return bool
+     */
+    public function replaceExtra($id, array $old, array $new)
+    {
+        return 1 === $this->db->query($this->db->prepare(
+            "UPDATE {$this->table} SET `extra` = %s, `updated_at` = %s WHERE `id` = %d AND `status` = %s AND `extra` = %s",
+            serialize($new),
+            current_time('mysql'),
+            $id,
+            self::STATUS_FAILED,
+            serialize($old)
+        ));
+    }
+
+    /**
+     * Failed emails that wait for an automatic retry, oldest first. @see \FluentMail\App\Services\AutoRetry
+     *
+     * The last days only, which keeps this on the created_at index.
+     *
+     * @param int $afterId For the next page: the last ID of this one.
+     * @param int $limit
+     * @return array<int, int> Row ID => when its next try is due.
+     */
+    public function waitingForRetry($afterId = 0, $limit = 200)
+    {
+        $rows = (array) $this->db->get_results($this->db->prepare(
+            "SELECT `id`, `extra` FROM {$this->table} WHERE `created_at` >= %s AND `status` = %s AND `id` > %d AND `extra` LIKE %s ORDER BY `id` ASC LIMIT %d",
+            wp_date('Y-m-d H:i:s', time() - 3 * DAY_IN_SECONDS),
+            self::STATUS_FAILED,
+            $afterId,
+            '%' . $this->db->esc_like('"retry_at"') . '%',
+            $limit
+        ), ARRAY_A);
+
+        $waiting = [];
+
+        foreach ($rows as $row) {
+            $waiting[(int) $row['id']] = (int) Arr::get((array) $this->unserialize($row['extra']), 'retry_at');
+        }
+
+        return $waiting;
     }
 
     public function getStats()

@@ -24,7 +24,7 @@
                     <div class="fsm_row_control">
                         <el-select autocomplete="off" data-bwignore data-lpignore="true" data-1p-ignore
                                    :aria-label="$t('From')"
-                                   :placeholder="$t('Pick an address, or type one')" v-model="form.from">
+                                   :placeholder="$t('Pick an address')" v-model="form.from">
                             <el-option
                                 v-for="(emailHash, email) in sender_emails"
                                 :key="email" :label="email"

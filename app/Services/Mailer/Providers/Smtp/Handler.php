@@ -268,8 +268,11 @@ class Handler extends BaseHandler
         $smtp = $this->phpMailer->getSMTPInstance();
 
         if (!$smtp instanceof ServerReplies) {
+            $this->noRetry = $this->isRetrySafe($e) ? '' : self::MAYBE_ACCEPTED;
             return $e->getMessage();
         }
+
+        $this->noRetry = $smtp->noRetryReason();
 
         $usesLogin = $this->getSetting('auth') == 'yes';
         $this->hint = $smtp->hint($usesLogin);

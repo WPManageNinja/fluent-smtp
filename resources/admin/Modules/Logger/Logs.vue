@@ -111,6 +111,9 @@
                                     <span class="fsm_tag" :class="statusClass(scope.row.status)">
                                         {{ statusLabel(scope.row.status) }}
                                     </span>
+                                    <span v-if="scope.row.status == 'failed' && scope.row.next_retry" class="fsm_log_next_retry">
+                                        {{ $t('Will retry') }}
+                                    </span>
                                 </template>
                             </el-table-column>
 

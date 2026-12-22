@@ -64,6 +64,11 @@ class Handler extends BaseHandler
 
     protected function handleFailure($exception)
     {
+        // Another plugin's relay: there is no telling at which point it failed.
+        if ($this->phpMailer->Mailer === 'smtp') {
+            $this->noRetry = self::MAYBE_ACCEPTED;
+        }
+
         $error = new \WP_Error($exception->getCode(), $exception->getMessage(), []);
         return $this->handleResponse($error);
     }

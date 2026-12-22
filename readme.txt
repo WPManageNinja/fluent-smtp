@@ -54,6 +54,7 @@ FluentSMTP is built for speed, reliability and scale.
 * Email routing across multiple email connections
 * Connect any email service provider or SMTP server
 * Fallback email connection when the primary one fails
+* Automatic retry of failed emails
 * Email logging with full headers, body and server response
 * Resend any logged email to any recipient
 * Detailed email reporting and charts
@@ -327,6 +328,12 @@ Yes. FluentSMTP has a native toSend integration. Create an API key in the toSend
 = How do I know if one of my connections has stopped working? =
 
 FluentSMTP checks every connection once a day. If one starts failing, from an expired OAuth token or a revoked API key, it is flagged on the dashboard and sent to your configured notification channels (Slack, Microsoft Teams, Telegram, Discord, Pushover or a webhook). You can also run <code>wp fluent-smtp health</code> from the command line at any time.
+
+= Can FluentSMTP try again when an email fails? =
+
+Yes. Turn on "Retry Failed Emails" in the General Settings. FluentSMTP then tries again after 2 minutes, 15 minutes and 1 hour, through the same connection first and then through your fallback connection. Failure alerts wait for the first retry. Retries run on WP-Cron, so on a site with very few visits they can start later.
+
+An email is not tried again when the service may have accepted it, when the server refused it for good, or when one of its attachments is no longer on the server. FluentCRM campaign emails are not included, because FluentCRM can resend them itself. Developers can change this with the <code>fluentsmtp_auto_retry_delays</code> and <code>fluentsmtp_should_auto_retry</code> filters.
 
 = Why do I have to enter my SMTP password or API key again and again? =
 
