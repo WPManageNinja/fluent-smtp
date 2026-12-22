@@ -237,7 +237,8 @@ class SettingsController extends Controller
                 'message'          => __('Email delivered successfully.', 'fluent-smtp'),
                 'time_taken'       => round($timeTaken, 3),
                 'time_taken_human' => $this->formatDuration($timeTaken),
-                'throughput'       => $this->throughputFromDuration($timeTaken)
+                'throughput'       => $this->throughputFromDuration($timeTaken),
+                'sender_notice'    => $settings->testSenderNotice(Arr::get($data, 'from'))
             ]);
         } catch (\Throwable $e) {
             /*
@@ -313,7 +314,8 @@ class SettingsController extends Controller
         return $this->sendError([
             'message' => $response->get_error_message(),
             'hint'    => BaseHandler::lastHint(),
-            'errors'  => $response->get_error_data()
+            'errors'  => $response->get_error_data(),
+            'sender_notice' => (new Settings())->testSenderNotice($this->request->get('from'))
         ], 422);
     }
 

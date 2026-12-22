@@ -1229,6 +1229,12 @@ return function () {
         ];
     };
 
+    FsmtpTest::case('the Microsoft sign-in link always asks which account to use', function () use (
+        $outlookAuthority
+    ) {
+        FsmtpTest::assert(strpos($outlookAuthority('')['authorize'], 'prompt=select_account') !== false, 'Microsoft can reuse the account of another mailbox');
+    });
+
     FsmtpTest::case('an Outlook connection with no tenant still uses the common authority', function () use (
         $outlookAuthority
     ) {

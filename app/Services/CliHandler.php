@@ -77,6 +77,10 @@ class CliHandler
 
         $seconds = round(microtime(true) - $startedAt, 3);
 
+        if ($notice = $settings->testSenderNotice($data['from'])) {
+            \WP_CLI::warning($notice);
+        }
+
         if ($error) {
             \WP_CLI::error(sprintf(/* translators: 1: seconds elapsed, 2: error message */ __('Sending failed after %1$ss: %2$s', 'fluent-smtp'), $seconds, $error));
             return;

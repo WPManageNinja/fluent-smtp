@@ -231,6 +231,20 @@ class BaseHandler
     }
 
     /**
+     * The address this connection sends the given message from, without taking the message over.
+     *
+     * @param \PHPMailer\PHPMailer\PHPMailer $phpMailer
+     * @return string
+     */
+    public function getSenderEmailFor($phpMailer)
+    {
+        $handler = clone $this;
+        $handler->phpMailer = $phpMailer;
+
+        return (string)$handler->getSenderEmail();
+    }
+
+    /**
      * Whether this connection may send any From address it is given.
      *
      * Only providers that offer the "force sender email" option (SMTP, SES,

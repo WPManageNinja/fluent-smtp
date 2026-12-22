@@ -1579,6 +1579,11 @@ a.fsm_tile:hover {
         padding-bottom: 12px;
     }
 
+    .fsm_test_sender_notice {
+        margin: 15px 0;
+        text-align: left;
+    }
+
     /* Says why the button above it cannot be pressed, so it sits beside it. */
     .fsm_test_blocked {
         width: auto;
