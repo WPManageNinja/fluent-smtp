@@ -115,6 +115,25 @@ return function () {
         }
     });
 
+    FsmtpTest::case('switching Email Simulation on does not rewrite the connection just saved', function () use ($withSettings) {
+        // A sender name is decoded each time the settings are read, so writing them back would change it.
+        $stored = [];
+        foreach (['with' => ['simulate_emails' => 'yes'], 'without' => []] as $label => $ask) {
+            $withSettings([], function () use (&$stored, $label, $ask) {
+                $connection = ['provider' => 'sendgrid', 'sender_name' => 'A &amp;amp;amp; B', 'sender_email' => 'sender@example.test', 'force_from_name' => 'yes', 'api_key' => 'SG.suite-key', 'key_store' => 'db'];
+                $result = FsmtpTest::ajax('POST', '/settings', ['connection' => $connection, 'connection_key' => 'false'] + $ask);
+                FsmtpTest::assertSame(200, $result['status'], $label . ' the request: HTTP status');
+
+                $raw = get_option('fluentmail-settings');
+                $stored[$label] = reset($raw['connections'])['provider_settings']['sender_name'];
+                FsmtpTest::assertSame($label === 'with' ? 'yes' : 'no', $raw['misc']['simulate_emails'], $label . ' the request: stored switch');
+            });
+        }
+
+        FsmtpTest::assertSame('A &amp;amp; B', $stored['without'], 'stored sender name without the request');
+        FsmtpTest::assertSame($stored['without'], $stored['with'], 'stored sender name with the request');
+    });
+
     FsmtpTest::case('a save that does not ask for Email Simulation leaves it alone', function () use ($withSettings, $smtp) {
         foreach (['absent' => null, 'no' => 'no', '1' => '1', 'true' => 'true'] as $label => $value) {
             $withSettings([], function () use ($smtp, $label, $value) {

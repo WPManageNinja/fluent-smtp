@@ -119,9 +119,11 @@ class SettingsController extends Controller
             ConnectionSaver::save($data['connection'], (string) Arr::get($data, 'connection_key', ''));
 
             if ($simulate) {
-                $misc = $settings->getMisc();
-                $misc['simulate_emails'] = 'yes';
-                $settings->updateMiscSettings($misc);
+                // Only the switch is written: settings come back from a read decoded, and are not written back.
+                $stored = get_option('fluentmail-settings');
+                $stored['misc']['simulate_emails'] = 'yes';
+                update_option('fluentmail-settings', $stored);
+                fluentMailGetSettings([], false);
             }
 
             return $this->sendSuccess([
