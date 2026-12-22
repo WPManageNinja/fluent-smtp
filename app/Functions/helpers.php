@@ -26,10 +26,13 @@ if (!function_exists('fluentMailManageCapability')) {
      * It is a single value on purpose, so a site cannot end up with a settings
      * screen that opens and an API that refuses, or the reverse.
      *
-     * The default is unchanged, so nothing differs on an ordinary installation.
-     * The filter exists for hosts and multi-tenant products where the people who
-     * administer email are deliberately not WordPress administrators — granting
-     * them `manage_options` to reach this screen would hand over the whole site.
+     * Give it only to people you trust as much as an administrator. Whoever has it
+     * can read the logged emails and choose the server that sends them, and one of
+     * those emails can be an administrator's password reset link.
+     *
+     * That is why a multisite network keeps it to its super admins: any site of the
+     * network can send the reset link of a super admin. To let the administrators of
+     * the single sites in, return `manage_options` from the filter.
      *
      * Note for anyone filtering this: `manage_options` does not imply a custom
      * capability, so a site administrator loses access unless the replacement is
@@ -37,12 +40,12 @@ if (!function_exists('fluentMailManageCapability')) {
      *
      * @since 2.3.0
      *
-     * @param string $capability Capability name. Default `manage_options`.
+     * @param string $capability Capability name. Default `manage_options`, on multisite `manage_network_options`.
      * @return string
      */
     function fluentMailManageCapability()
     {
-        return apply_filters('fluent_mail/manage_capability', 'manage_options');
+        return apply_filters('fluent_mail/manage_capability', is_multisite() ? 'manage_network_options' : 'manage_options');
     }
 }
 

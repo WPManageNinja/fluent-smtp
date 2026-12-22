@@ -342,6 +342,14 @@ FluentSMTP encrypts it with the security keys in your wp-config.php. When those 
 <code>define('FLUENTMAIL_ENCRYPT_KEY', 'your-long-random-value');</code>
 <code>define('FLUENTMAIL_ENCRYPT_SALT', 'another-long-random-value');</code>
 
+= Who can open FluentSMTP on a multisite network? =
+
+Only super admins. Whoever can open it can read the logged emails and choose the server that sends them, and a password reset email of a super admin can be one of those. Emails, alerts and reports of every site keep working as they are set up.
+
+If you trust the administrators of the single sites with that, add this to a file in wp-content/mu-plugins:
+
+<code>add_filter('fluent_mail/manage_capability', function () { return 'manage_options'; });</code>
+
 = Can I use FluentSMTP from WP-CLI? =
 
 Yes. <code>wp fluent-smtp test</code> sends a test email, <code>wp fluent-smtp health</code> checks your connections, <code>wp fluent-smtp stats</code> shows sent and failed counts, and <code>wp fluent-smtp prune-logs</code> deletes old logs.

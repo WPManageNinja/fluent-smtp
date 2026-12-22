@@ -170,6 +170,7 @@ return function () {
         FsmtpTest::assert(mb_strlen($slack[1]['fields'][3]['text']) <= 2000, 'Slack field limit');
         FsmtpTest::assertSame(['parse' => []], $posted['discord']['allowed_mentions'], 'Discord mentions are off');
         FsmtpTest::assert(mb_strlen($posted['discord']['content']) <= 2000, 'Discord length limit');
+        FsmtpTest::assert(false !== strpos($posted['discord']['content'], '\\<!channel\\> @everyone \\[link\\](https://evil.example.test)'), 'Discord shows a link as typed: ' . $posted['discord']['content']);
         // TextRun shows Markdown as typed. TextBlock would make a link of it.
         foreach ($posted['teams']['attachments'][0]['content']['body'] as $block) {
             FsmtpTest::assertSame('RichTextBlock', $block['type'], 'Teams block type');
@@ -178,8 +179,37 @@ return function () {
         // The text for people goes into chat apps, each with its own way to ping everyone.
         FsmtpTest::assertSame(false, strpos($posted['webhook']['message'], '<!channel>'), 'webhook message has no Slack mention');
         FsmtpTest::assertSame(false, strpos($posted['webhook']['message'], '@everyone'), 'webhook message has no @ mention');
+        FsmtpTest::assertSame(false, strpos($posted['webhook']['message'], ']('), 'webhook message has no Markdown link');
         FsmtpTest::assert(false !== strpos($posted['webhook']['message'], 'one@example.test'), 'an address in it stays as it is');
         FsmtpTest::assertSame(0, strpos($posted['webhook']['subject'], '<!channel> @everyone'), 'the subject alone is exact');
+    });
+
+    FsmtpTest::case('Discord shows an ordinary alert as before, and an error cannot leave its code block', function () use ($failure, $byChannel) {
+        $content = $byChannel($failure('maybeSendNotification', [
+            'to'       => maybe_serialize([['email' => 'first_last@example.test']]),
+            'subject'  => 'Order #12, Tom & Jerry: https://example.test/a_b?c=1',
+            'response' => maybe_serialize(['message' => '550 [a](b) ```[link](https://evil.example.test)']),
+        ])['requests'])['discord']['content'];
+
+        $lines = explode("\n", $content);
+        FsmtpTest::assertSame('**To Email Address:** first_last@example.test', $lines[3], 'address');
+        FsmtpTest::assertSame('**Email Subject:** Order #12, Tom & Jerry: https://example.test/a_b?c=1', $lines[4], 'subject');
+        FsmtpTest::assertSame("**Error Message:** ```550 [a](b) '''[link](https://evil.example.test)```", $lines[5], 'error');
+        FsmtpTest::assertSame(1, preg_match('#^\[[^\]]+\]\(http.+status=failed.*\)$#', $lines[6]), 'the link to the logs still works: ' . $lines[6]);
+    });
+
+    FsmtpTest::case('the Slack connect step only sends the browser to an https address', function () use ($run) {
+        foreach (['https://slack.com/oauth/v2/authorize?x=1' => 200, 'http://slack.com/oauth' => 422, 'javascript:alert(1)' => 422, '' => 422] as $url => $status) {
+            $outcome = $run(function () {
+                return FsmtpTest::ajax('POST', 'settings/slack/register', ['settings' => ['user_email' => 'suite@example.test']]);
+            }, ['active_channel' => []], [200, wp_json_encode(['success' => true, 'site_token' => 'suite', 'redirect_url' => $url])]);
+
+            FsmtpTest::assertSame($status, $outcome['result']['status'], 'answer for "' . $url . '"');
+            FsmtpTest::assertSame($status === 200, $outcome['saved'] !== null, 'saved for "' . $url . '"');
+            if ($status === 200) {
+                FsmtpTest::assert(false !== strpos(wp_json_encode($outcome['result'], JSON_UNESCAPED_SLASHES), $url), 'the address reaches the browser');
+            }
+        }
     });
 
     FsmtpTest::case('a connection that stopped working reaches Teams and the webhook', function () use ($run, $channels, $byChannel, $cardText) {

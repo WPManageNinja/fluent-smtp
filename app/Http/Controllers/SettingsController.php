@@ -181,6 +181,18 @@ class SettingsController extends Controller
         $this->verify();
 
         $misc = $request->get('settings');
+
+        if (!is_array($misc)) {
+            return $this->sendError([
+                'message' => __('The settings could not be saved. Please reload the page and try again.', 'fluent-smtp')
+            ], 422);
+        }
+
+        // getMisc() has every known key, and the ones an older version or another plugin has stored.
+        $misc = array_filter(array_intersect_key($misc, $settings->getMisc()), function ($value) {
+            return !is_array($value);
+        });
+
         $settings->updateMiscSettings($misc);
         $this->sendSuccess([
             'message' => __('General settings saved.', 'fluent-smtp')

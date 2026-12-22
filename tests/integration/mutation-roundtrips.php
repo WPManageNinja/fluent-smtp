@@ -211,6 +211,31 @@ return function () {
         });
     });
 
+    FsmtpTest::case('General Settings keep every known and stored key, and nothing else', function () use ($withOptionTransaction, $baseMisc) {
+        $withOptionTransaction(function () use ($baseMisc) {
+            $stored = function () {
+                return Arr::get(fluentMailGetSettings([], false), 'misc');
+            };
+            $model = new Settings();
+            // A key that another plugin, or a later version, has stored.
+            $model->updateMiscSettings(array_merge($baseMisc(), ['suite_stored' => 'keep']));
+
+            $posted = array_merge($model->getMisc(), ['auto_retry' => 'yes', 'send_as_text' => 'yes', 'default_connection' => null, 'fallback_connection' => null]);
+            FsmtpTest::assertAjaxHealthy(FsmtpTest::ajax('POST', '/misc-settings', ['settings' => array_merge($posted, ['suite_unknown' => 'x'])]), 'save');
+            FsmtpTest::assertSame($posted, $stored(), 'saved settings');
+
+            FsmtpTest::assertAjaxHealthy(FsmtpTest::ajax('POST', '/misc-settings', ['settings' => array_merge($posted, ['log_emails' => ['x' => 'y']])]), 'save with a list as a value');
+            FsmtpTest::assertSame('yes', $model->getMisc()['log_emails'], 'a list falls back to the default');
+
+            $before = $stored();
+            foreach ([['settings' => 'x'], []] as $input) {
+                $response = FsmtpTest::ajax('POST', '/misc-settings', $input);
+                FsmtpTest::assertSame(422, $response['status'], 'answer to a request without settings');
+                FsmtpTest::assertSame($before, $stored(), 'settings after a request without settings');
+            }
+        });
+    });
+
     FsmtpTest::case('updateConnection changes one provider field and preserves the complete settings graph', function () use (
         $withOptionTransaction,
         $assertOnlyFieldChanged,

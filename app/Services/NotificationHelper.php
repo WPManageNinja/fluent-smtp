@@ -674,9 +674,11 @@ class NotificationHelper
         $content = '## ' . $heading . "\n";
         $content .= __('**Website URL:** ', 'fluent-smtp') . site_url() . "\n";
         $content .= __('**Email Service:** ', 'fluent-smtp') . strtoupper($handler->getSetting('provider')) . "\n";
-        $content .= __('**To Email Address:** ', 'fluent-smtp') . $sendingTo . "\n";
-        $content .= __('**Email Subject:** ', 'fluent-smtp') . self::shorten(Arr::get($logData, 'subject'), 200) . "\n";
-        $content .= __('**Error Message:** ```', 'fluent-smtp') . self::shorten(self::getErrorMessageFromResponse(self::unserialize(Arr::get($logData, 'response'))), 1000) . "```\n";
+        $content .= __('**To Email Address:** ', 'fluent-smtp') . self::escapeDiscord($sendingTo) . "\n";
+        $content .= __('**Email Subject:** ', 'fluent-smtp') . self::escapeDiscord(self::shorten(Arr::get($logData, 'subject'), 200)) . "\n";
+        // A code block shows everything as typed, up to the next ```.
+        $error = str_replace('```', "'''", self::getErrorMessageFromResponse(self::unserialize(Arr::get($logData, 'response'))));
+        $content .= __('**Error Message:** ```', 'fluent-smtp') . self::shorten($error, 1000) . "```\n";
         $content .= '[' . self::getLogsLinkLabel($viaFallback) . '](' . $logsUrl . ')';
 
         return $content;
@@ -826,9 +828,9 @@ class NotificationHelper
         return array_merge(array_fill_keys(self::WEBHOOK_PLACEHOLDERS, ''), [
             'event'      => $event,
             'title'      => $title,
-            // Chat apps read <users/all>, <!channel> and @channel as "ping everyone", and a subject can come from a visitor.
+            // Chat apps read <users/all>, <!channel> and @channel as "ping everyone" and [text](address) as a link, and a subject can come from a visitor.
             // A zero-width space stops that. {{subject}} and {{error}} stay exact.
-            'message'    => preg_replace('/<|(?<!\w)@/', "$0\u{200B}", $message),
+            'message'    => preg_replace('/<|\](?=\()|(?<!\w)@/', "$0\u{200B}", $message),
             'site_title' => fluentMailSiteTitle(),
             'site_url'   => site_url(),
             'logs_url'   => self::getLogsUrl($event !== 'email_failed'),
@@ -961,6 +963,19 @@ class NotificationHelper
     private static function escapeSlack($text)
     {
         return str_replace(['&', '<', '>'], ['&amp;', '&lt;', '&gt;'], (string) $text);
+    }
+
+    /**
+     * Discord reads [text](address) as a link that hides its address, and an email subject can come from a visitor.
+     *
+     * "_" stays: it is common in addresses, and can only make text italic.
+     *
+     * @param string $text
+     * @return string
+     */
+    private static function escapeDiscord($text)
+    {
+        return addcslashes((string) $text, '\\`*~|[]<>');
     }
 
     public static function getErrorMessageFromResponse($response)

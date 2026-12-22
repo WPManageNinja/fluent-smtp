@@ -43,6 +43,15 @@ class SlackController extends Controller
             ], 422);
         }
 
+        $redirectUrl = (string) Arr::get($activationData, 'redirect_url');
+
+        // The browser goes there next.
+        if (stripos($redirectUrl, 'https://') !== 0) {
+            return $this->sendError([
+                'message' => __('Could not get the address to connect Slack. Please try again later.', 'fluent-smtp')
+            ], 422);
+        }
+
         NotificationHelper::updateChannelSettings('slack', [
             'status'       => 'pending',
             'token'        => Arr::get($activationData, 'site_token'),
@@ -51,7 +60,7 @@ class SlackController extends Controller
 
         return $this->sendSuccess([
             'message'      => __('Redirecting you to Slack...', 'fluent-smtp'),
-            'redirect_url' => Arr::get($activationData, 'redirect_url')
+            'redirect_url' => $redirectUrl
         ]);
     }
 
