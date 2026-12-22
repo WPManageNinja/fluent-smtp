@@ -336,7 +336,11 @@ class ServerReplies extends SMTP
      */
     public function hint($usesLogin)
     {
-        if ($this->unansweredFor && BaseHandler::MAYBE_ACCEPTED === $this->messageOutcome) {
+        if (BaseHandler::MAYBE_ACCEPTED === $this->messageOutcome) {
+            if (array_sum($this->refusedRecipients) && !$this->unansweredFor) {
+                return __('The server refused some of the recipients. The others got the email. Check the refused addresses, and send it again only to those.', 'fluent-smtp');
+            }
+
             return __('The server got the message but did not confirm it, so the email may have been delivered. Ask the recipient before you send it again.', 'fluent-smtp');
         }
 

@@ -467,6 +467,36 @@ return function () {
         });
     });
 
+    FsmtpTest::case('a daily run that cannot read the log does not move the start of the search, and tries again', function () use ($with, $insert, $retrier, $planned, $near) {
+        $with(function ($table, &$options) use ($insert, $retrier, $planned, $near) {
+            global $wpdb;
+            $options[AutoRetry::FROM_OPTION] = 1;
+            $id = $insert($table, ['auto_retry' => ['tries' => 0], 'retry_at' => time() + 600], ['id' => 1000]);
+            $insert($table, [], ['id' => 5000, 'created_at' => '2020-01-01 00:00:00']);
+            $failures = 0;
+            $fail = function ($query) use (&$failures) {
+                if (!preg_match('/^\s*SELECT.*LIKE.*retry/is', $query)) {
+                    return $query;
+                }
+                $failures++;
+                return 'SELECT suite_no_such_column FROM (SELECT 1) t';
+            };
+            $wasSuppressed = $wpdb->suppress_errors(true);
+            add_filter('query', $fail);
+            try {
+                $retrier()->run(true);
+            } finally {
+                remove_filter('query', $fail);
+                $wpdb->suppress_errors($wasSuppressed);
+            }
+            FsmtpTest::assertSame(1, $failures, 'failed searches');
+            FsmtpTest::assertSame(1, $options[AutoRetry::FROM_OPTION], 'where the next run starts');
+            $near(time() + HOUR_IN_SECONDS, $planned($options)[0] ?? 0, 'next run');
+            $retrier()->run(true);
+            FsmtpTest::assertSame($id, $options[AutoRetry::FROM_OPTION], 'after a run that could read it');
+        });
+    });
+
     FsmtpTest::case('a try that another run has taken since the list was read still counts as waiting', function () use ($with, $insert) {
         $with(function ($table) use ($insert) {
             $service = new class extends AutoRetry {
@@ -829,6 +859,7 @@ return function () {
             'a certificate that is not trusted'     => [false, 'cURL error 60: SSL certificate problem: unable to get local issuer certificate', 'http_request_failed', null],
             'a server error with an answer'         => [false, 'Internal error', 500, null],
             'no cURL, closed before the answer'     => [true, 'Response could not be parsed', 'http_request_failed', null],
+            'Gmail without cURL, half an answer'    => [true, 'Unable to read from stream', 0, null],
             'Gmail without cURL, broken answer'     => [true, 'An error was encountered while creating the response', 0, null],
         ];
         foreach ($codes as $label => $case) {
@@ -894,7 +925,7 @@ return function () {
             // Sent after the page was loaded, before the list was sent.
             $response = FsmtpTest::ajax('POST', '/logs/retry-bulk', ['log_ids' => [$second, $sent], 'failed_ids' => [$second]]);
             FsmtpTest::assertSame([0, 2], [(int) $row($second)['retries'], (int) $row($sent)['retries']], 'retries of a list from an old page');
-            FsmtpTest::assert(false !== strpos(FsmtpTest::ajaxMessage($response), '1 had already been sent'), 'message: ' . FsmtpTest::ajaxMessage($response));
+            FsmtpTest::assert(false !== strpos(FsmtpTest::ajaxMessage($response), '1 had been sent in the meantime'), 'message: ' . FsmtpTest::ajaxMessage($response));
         });
     });
 
@@ -912,10 +943,12 @@ return function () {
     });
 
     FsmtpTest::case('PHP mail() that sends to each recipient on its own may have reached some of them', function () {
-        foreach ([[false, ''], [true, BaseHandler::MAYBE_ACCEPTED]] as $case) {
+        foreach ([[false, 2, ''], [true, 1, ''], [true, 2, BaseHandler::MAYBE_ACCEPTED]] as $case) {
             $mailer = new \PHPMailer\PHPMailer\PHPMailer(true);
             $mailer->setFrom('sender@example.test', 'Suite');
-            $mailer->addAddress('to@example.test');
+            foreach (range(1, $case[1]) as $number) {
+                $mailer->addAddress('to' . $number . '@example.test');
+            }
             $mailer->SingleTo = $case[0];
             $handler = (new \FluentMail\App\Services\Mailer\Providers\DefaultMail\Handler())->setSettings(['provider' => 'default', 'sender_email' => 'sender@example.test'])->setPhpMailer($mailer);
             $fail = new ReflectionMethod($handler, 'handleFailure');
@@ -927,7 +960,7 @@ return function () {
             } catch (\PHPMailer\PHPMailer\Exception $e) {
                 // How a handler reports a failed send.
             }
-            FsmtpTest::assertSame($case[1], BaseHandler::lastNoRetryReason(), 'SingleTo ' . var_export($case[0], true));
+            FsmtpTest::assertSame($case[2], BaseHandler::lastNoRetryReason(), 'SingleTo ' . var_export($case[0], true) . ', recipients ' . $case[1]);
         }
     });
 

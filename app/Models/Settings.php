@@ -162,8 +162,13 @@ class Settings
             return false;
         }
 
-        // Without use_encrypt every field is still plain text.
-        $version = empty($stored['use_encrypt']) ? 0 : (int) Arr::get($stored, 'encrypt_version', 1);
+        // Saved before FluentSMTP encrypted anything. The next save by the admin does it, not an update:
+        // from then on, a password is lost when the keys in wp-config.php change.
+        if (!array_key_exists('use_encrypt', $stored)) {
+            return false;
+        }
+
+        $version = (int) Arr::get($stored, 'encrypt_version', 1);
         $isNeeded = false;
 
         foreach ($stored['connections'] as $connection) {

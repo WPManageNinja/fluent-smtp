@@ -249,6 +249,12 @@ class AutoRetry
             }
         }
 
+        // The log could not be read, so there is no telling what waits.
+        if ($waiting === null) {
+            $this->arm(min($nextRun ?: PHP_INT_MAX, time() + HOUR_IN_SECONDS));
+            return;
+        }
+
         if ($isDaily) {
             $isInUse = self::isOn() || $firstWaiting;
             update_option(self::FROM_OPTION, $isInUse ? max(1, $firstWaiting ? min($firstWaiting, $settledId) : $settledId) : 0, false);

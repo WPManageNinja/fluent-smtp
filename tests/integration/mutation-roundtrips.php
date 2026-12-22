@@ -943,7 +943,12 @@ return function () {
             $withoutEncryption['connections'][$smtp2goKey]['provider_settings']['disable_encryption'] = 'yes';
             unset($blob['connections'][$smtp2goKey]);
 
-            foreach (['no SMTP2GO' => $blob, 'encryption turned off' => $withoutEncryption] as $label => $stored) {
+            // Saved by a version from before the encryption: plain text, and it works whatever happens to the keys.
+            list($old) = $smtp2goBlob(false);
+            $old['connections'][md5('suite-smtp')] = ['title' => 'Suite SMTP', 'provider_settings' => ['provider' => 'smtp', 'sender_email' => 'smtp@example.test', 'key_store' => 'db', 'password' => 'plain-password']];
+            unset($old['use_encrypt'], $old['encrypt_version'], $old['test']);
+
+            foreach (['no SMTP2GO' => $blob, 'encryption turned off' => $withoutEncryption, 'from before the encryption' => $old] as $label => $stored) {
                 update_option('fluentmail-settings', $stored);
                 FsmtpTest::assertSame(false, (new Settings())->upgradeEncryption(), $label);
                 FsmtpTest::assertSame($stored, get_option('fluentmail-settings'), $label . ': stored settings');

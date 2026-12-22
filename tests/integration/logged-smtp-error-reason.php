@@ -953,6 +953,17 @@ return function () {
         FsmtpTest::assert(false !== strpos($result['smtp']->hint(false), 'may have been delivered'), 'hint: ' . $result['smtp']->hint(false));
     });
 
+    FsmtpTest::case('hint: one recipient refused for now and the others delivered does not say to send it again', function () use ($start, $stop, $send) {
+        $server = $start('busy');
+        try {
+            $result = $send(['port' => $server['port']], null, ['second@example.test']);
+        } finally {
+            $stop($server);
+        }
+        FsmtpTest::assertSame('failed', $result['status'], 'log status');
+        FsmtpTest::assert(false !== strpos($result['response']['hint'] ?? '', 'The others got the email'), 'hint: ' . ($result['response']['hint'] ?? ''));
+    });
+
     FsmtpTest::case('an unanswered QUIT neither fails a sent email nor hides why another one failed', function () use ($start, $stop, $send, $impatientMailer) {
         $server = $start('custom', '', ['FAKE_SMTP_AT' => 'quit', 'FAKE_SMTP_REPLY' => '']);
         try {

@@ -178,7 +178,7 @@ class BaseHandler
         }
 
         // Without cURL, WordPress uses fsockopen() and Google's library uses PHP streams.
-        return (bool) preg_match('/could not be parsed|header\/body separator|while creating the response|timed out after .* bytes|fsocket timed out|empty reply|(recv|send) failure|SSL_(read|write)|transfer closed|HTTP\/2 stream|connection died/i', $message);
+        return (bool) preg_match('/could not be parsed|header\/body separator|while creating the response|unable to read from stream|timed out after .* bytes|fsocket timed out|empty reply|(recv|send) failure|SSL_(read|write)|transfer closed|HTTP\/2 stream|connection died/i', $message);
     }
 
     /**

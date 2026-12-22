@@ -93,17 +93,12 @@ class LoggerController extends Controller
                 $request->get('recipients')
             );
 
-            $log = $request->get('type') === 'retry' ? $logger->find($request->get('id')) : null;
-
-            // The page still showed it as failed.
-            if ($log && $log['status'] === Logger::STATUS_SENT) {
-                throw new \Exception(esc_html__('This email was sent in the meantime. Reload the log to see it.', 'fluent-smtp'), 409);
-            }
-
             $resentEmail = $logger->resendEmailFromLog(
                 $request->get('id'),
                 $request->get('type'),
-                $recipients
+                $recipients,
+                '',
+                $request->get('type') === 'retry'
             );
 
             if ($resentEmail && $resentEmail['resend_succeeded']) {
@@ -419,12 +414,7 @@ class LoggerController extends Controller
         $sentMeanwhile = 0;
         foreach ($logIds as $logId) {
             try {
-                if ($failedAtStart[$logId] && ($log = $logger->find($logId)) && $log['status'] === Logger::STATUS_SENT) {
-                    $sentMeanwhile++;
-                    continue;
-                }
-
-                $email = $logger->resendEmailFromLog($logId, 'check_realtime');
+                $email = $logger->resendEmailFromLog($logId, 'check_realtime', [], '', $failedAtStart[$logId]);
                 $successCount++;
                 if (empty($email['resend_succeeded'])) {
                     $failedCount++;
@@ -433,7 +423,13 @@ class LoggerController extends Controller
                     $withoutAttachments++;
                 }
             } catch (\Exception $exception) {
-                $failedInitiated++;
+                $log = $failedAtStart[$logId] && $exception->getCode() === 409 ? $logger->find($logId) : null;
+
+                if ($log && $log['status'] === Logger::STATUS_SENT) {
+                    $sentMeanwhile++;
+                } else {
+                    $failedInitiated++;
+                }
             }
         }
         $message = __('The selected emails have been resent.', 'fluent-smtp');
@@ -453,7 +449,7 @@ class LoggerController extends Controller
 
         if ($sentMeanwhile) {
             /* translators: %d: number of emails */
-            $message .= sprintf(__(' %d had already been sent by an automatic retry, and did not go out again.', 'fluent-smtp'), $sentMeanwhile);
+            $message .= sprintf(__(' %d had been sent in the meantime, and did not go out again.', 'fluent-smtp'), $sentMeanwhile);
         }
 
         if ($failedCount) {

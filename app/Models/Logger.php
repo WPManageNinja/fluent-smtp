@@ -656,15 +656,20 @@ class Logger extends Model
      * @param string $type       `retry`, `resend`, or `check_realtime` to keep a failed row failed when it fails again.
      * @param array  $recipients Other recipients than the logged ones.
      * @param string $from       Another sender than the logged one. For AutoRetry, which has taken the row.
+     * @param bool   $onlyFailed Refuse when it was sent in the meantime, for a page that still shows it as failed.
      * @return array|null The row, with `resend_succeeded` and `skipped_attachments`. Null when it could not be updated.
      */
-    public function resendEmailFromLog($id, $type = 'retry', $recipients = [], $from = '')
+    public function resendEmailFromLog($id, $type = 'retry', $recipients = [], $from = '', $onlyFailed = false)
     {
         $email = $this->find($id);
 
         // Deleted since the list was loaded (another admin, the log purge, Delete All).
         if (!$email) {
             throw new \Exception(esc_html__('This email log no longer exists.', 'fluent-smtp'), 404);
+        }
+
+        if ($onlyFailed && $email['status'] === self::STATUS_SENT) {
+            throw new \Exception(esc_html__('This email was sent in the meantime. Reload the log to see it.', 'fluent-smtp'), 409);
         }
 
         $email['to']          = $this->normalizeLoggedRecipients($this->unserialize($email['to']));
@@ -1008,7 +1013,7 @@ class Logger extends Model
      *
      * @param int $afterId Rows after this ID. For the next page: the last ID of this one.
      * @param int $limit
-     * @return array<int, int> Row ID => when its next try is due.
+     * @return array<int, int>|null Row ID => when its next try is due. Null when the log could not be read.
      */
     public function waitingForRetry($afterId = 0, $limit = 200)
     {
@@ -1020,6 +1025,10 @@ class Logger extends Model
             '%' . $this->db->esc_like('s:8:"retry_at";i:') . '%',
             $limit
         ), ARRAY_A);
+
+        if ($this->db->last_error) {
+            return null;
+        }
 
         $waiting = [];
 
