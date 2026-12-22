@@ -29,6 +29,7 @@
                     <el-alert v-if="import_simulates" :title="recommended.warning" type="warning" :closable="false" show-icon/>
                     <connection-wizard
                         :simulate="import_simulates"
+                        :import_source="import_accepted ? recommended.source : ''"
                         :connection="new_connection"
                         :is_new="true"
                         :connection_key="false"

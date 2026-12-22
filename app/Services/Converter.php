@@ -19,13 +19,18 @@ class Converter
      * @param string|null $provider
      * @return array
      */
-    public function suggestedSettingsFor($provider)
+    public function suggestedSettingsFor($provider, $source = null)
     {
         if (!$provider) {
             return [];
         }
 
         $suggestion = $this->getSuggestedConnection();
+
+        // The offer can change between page and save, when another plugin is switched on or off in between.
+        if ($source !== null && (!is_array($suggestion) || Arr::get($suggestion, 'source') !== $source)) {
+            return [];
+        }
         $settings = is_array($suggestion) ? Arr::get($suggestion, 'settings', []) : [];
 
         return Arr::get($settings, 'provider') === $provider ? $settings : [];
@@ -133,6 +138,7 @@ class Converter
             [
                 'reader'      => 'maybeEasySmtp',
                 'name'        => 'Easy WP SMTP',
+                'option'      => 'swpsmtp_options',
                 'loaded'      => $easy && version_compare($easy, '2', '<')
             ] + $easyLabels
         ];
@@ -221,6 +227,7 @@ class Converter
         }
 
         $offer = [
+            'source'      => $source['option'],
             'title'       => $source['title'],
             'subtitle'    => __('We have detected other SMTP plugin\'s settings available on your site. Click bellow to pre-populate the values', 'fluent-smtp'),
             'settings'    => $settings,
