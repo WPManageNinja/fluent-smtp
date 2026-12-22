@@ -258,6 +258,13 @@ return function () {
         $offer = $childOffer(['EasyWPSMTP_PLUGIN_VERSION' => '1.5.3'], ['wp_mail_smtp' => $wpms, 'easy_wp_smtp' => $easy]);
         FsmtpTest::assertSame('smtp.example.test', $field($offer, 'host'), 'Easy WP SMTP 1 running without settings, version 2 and WP Mail SMTP left behind');
 
+        // A site that went back from version 2 to version 1 keeps both options; the running version's is the one in use.
+        $offer = $childOffer(['EasyWPSMTP_PLUGIN_VERSION' => '1.5.3'], ['easy_wp_smtp' => $easy, 'swpsmtp_options' => $legacy]);
+        FsmtpTest::assertSame('old.example.test', $field($offer, 'host'), 'Easy WP SMTP 1 running, version 2 settings left behind');
+
+        $offer = $childOffer(['EasyWPSMTP_PLUGIN_VERSION' => '2.16.0'], ['easy_wp_smtp' => $easy, 'swpsmtp_options' => $legacy]);
+        FsmtpTest::assertSame('easy.example.test', $field($offer, 'host'), 'Easy WP SMTP 2 running, version 1 settings left behind');
+
         // WP Mail SMTP and Easy WP SMTP 2 store the PHP mail mailer as soon as they are activated, before anyone sets them up.
         $unconfigured = ['mail' => ['mailer' => 'mail'] + $mail];
 

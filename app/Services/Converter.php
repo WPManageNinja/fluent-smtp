@@ -344,7 +344,7 @@ class Converter
     private function maybeEasySmtp($source)
     {
         // Version 2 keeps version 1's option after upgrading from it, with settings it no longer uses.
-        if (get_option('easy_wp_smtp')) {
+        if (get_option('easy_wp_smtp') && !$source['loaded']) {
             return false;
         }
 
