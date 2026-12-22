@@ -22,13 +22,41 @@ use PHPMailer\PHPMailer\SMTP;
  * warnings are kept. What we send, the login included, goes out through
  * client_send(), which is not touched here.
  *
+ * It also stops waiting for a server that does not answer. PHPMailer waits up
+ * to 300 seconds for the connection and again for each reply, long enough for
+ * the page to time out before the fallback connection gets its turn. A site
+ * that needs longer sets PHPMailer's Timeout from phpmailer_init, and both
+ * waits follow it.
+ *
  * Installed with PHPMailer::setSMTPInstance(). It relies on connect(),
- * recipient() and quit() (public) and errorHandler() (protected), the same in
- * PHPMailer 6.9.1 and 7.1.1; if they change, nothing is recorded and the
- * message stays PHPMailer's own.
+ * recipient(), data() and quit() (public), errorHandler() and get_lines()
+ * (protected) and $Timelimit, the same in PHPMailer 6.9.1 and 7.2.0; if they
+ * change, nothing is recorded and the message stays PHPMailer's own.
  */
 class ServerReplies extends SMTP
 {
+    /**
+     * PHPMailer's own Timeout and Timelimit. A Timeout with this value was not chosen by the site.
+     */
+    const PHPMAILER_TIMEOUT = 300;
+
+    /**
+     * Seconds to wait for the connection to open, the TLS handshake included.
+     */
+    const CONNECT_TIMEOUT = 15;
+
+    /**
+     * Seconds to wait for each reply, except the one that accepts the message. See data().
+     */
+    const REPLY_TIMEOUT = 30;
+
+    /**
+     * Seconds the server left a command unanswered before the connection was given up, 0 when it did not.
+     *
+     * @var int
+     */
+    protected $unansweredFor = 0;
+
     /**
      * PHPMailer's error and the server's last reply, noted at a refused recipient or before QUIT, last three.
      *
@@ -55,8 +83,67 @@ class ServerReplies extends SMTP
     public function connect($host, $port = null, $timeout = 30, $options = [])
     {
         $this->connectionWarnings = [];
+        $this->unansweredFor = 0;
+
+        $timeout = (int) $timeout;
+
+        // PHPMailer raises a max_execution_time shorter than its timeout; the shorter wait must not take that away.
+        $maxExecutionTime = (int) ini_get('max_execution_time');
+        if ($maxExecutionTime > 0 && $timeout > $maxExecutionTime && function_exists('set_time_limit')) {
+            @set_time_limit($timeout);
+        }
+
+        if (self::PHPMAILER_TIMEOUT === $timeout) {
+            $timeout = static::CONNECT_TIMEOUT;
+            $this->Timelimit = static::REPLY_TIMEOUT;
+        } else {
+            $this->Timelimit = max($timeout, static::REPLY_TIMEOUT);
+        }
 
         return parent::connect($host, $port, $timeout, $options);
+    }
+
+    /**
+     * Send the message, waiting as long as PHPMailer does for the server to accept it.
+     *
+     * A server can take the message and be slow to say so. Giving up on it early
+     * would log a delivered email as failed, and the fallback connection would
+     * send it a second time.
+     *
+     * @param string $msg_data
+     * @return bool
+     */
+    public function data($msg_data)
+    {
+        $timelimit = $this->Timelimit;
+        $this->Timelimit = max($timelimit, self::PHPMAILER_TIMEOUT);
+
+        try {
+            return parent::data($msg_data);
+        } finally {
+            $this->Timelimit = $timelimit;
+        }
+    }
+
+    /**
+     * Read a reply, and close the connection when none came in time.
+     *
+     * PHPMailer carries on after a missing reply: it tries HELO after EHLO, then
+     * the login, then QUIT, and would wait the full time again for each.
+     *
+     * @return string
+     */
+    protected function get_lines()
+    {
+        $startedAt = time();
+        $reply = parent::get_lines();
+
+        if ('' === $reply && $this->Timelimit > 0 && time() - $startedAt >= $this->Timelimit) {
+            $this->unansweredFor = (int) $this->Timelimit;
+            $this->close();
+        }
+
+        return $reply;
     }
 
     /**
@@ -92,7 +179,12 @@ class ServerReplies extends SMTP
     {
         $this->noteState();
 
-        return parent::quit($close_on_error);
+        // An unanswered QUIT is not what failed the send.
+        $unansweredFor = $this->unansweredFor;
+        $closed = parent::quit($close_on_error);
+        $this->unansweredFor = $unansweredFor;
+
+        return $closed;
     }
 
     /**
@@ -134,6 +226,7 @@ class ServerReplies extends SMTP
     {
         $this->refusals = [];
         $this->connectionWarnings = [];
+        $this->unansweredFor = 0;
         $this->setError('');
         $this->last_reply = '';
     }
@@ -178,6 +271,12 @@ class ServerReplies extends SMTP
      */
     protected function failureReason()
     {
+        // What PHPMailer notes after this only says that the connection is closed.
+        if ($this->unansweredFor) {
+            /* translators: %d: number of seconds */
+            return ['', sprintf(_n('The server did not reply within %d second.', 'The server did not reply within %d seconds.', $this->unansweredFor, 'fluent-smtp'), $this->unansweredFor)];
+        }
+
         $error = $this->getError();
 
         // The latest refusal, still current: sender, message after DATA.

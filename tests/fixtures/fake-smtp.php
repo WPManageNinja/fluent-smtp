@@ -22,7 +22,8 @@
  *             message, the default). With FAKE_SMTP_CLOSE=1
  *             the server closes the connection after that reply; a greeting
  *             without it then answers 503 to everything but QUIT, as Postfix
- *             does after a 554 greeting
+ *             does after a 554 greeting. FAKE_SMTP_AT can also be ehlo or quit,
+ *             and FAKE_SMTP_DELAY waits that many seconds before the reply
  *   ssl       implicit TLS with a self-signed certificate, then as ok
  *   starttls  offers STARTTLS with a self-signed certificate, then as ok
  *   busy      on its first connection accepts one email and refuses the
@@ -54,6 +55,7 @@ $mode = isset($argv[1]) ? $argv[1] : 'ok';
 $customReply = in_array($mode, ['custom', 'busy'], true) ? array_filter(explode("\n", (string) base64_decode((string) getenv('FAKE_SMTP_REPLY'))), 'strlen') : [];
 $customAt = 'custom' === $mode ? (getenv('FAKE_SMTP_AT') ?: 'eod') : '';
 $customClose = '1' === getenv('FAKE_SMTP_CLOSE');
+$customDelay = (int) getenv('FAKE_SMTP_DELAY');
 $log = isset($argv[2]) ? $argv[2] : '';
 
 $ctx = stream_context_create();
@@ -94,10 +96,11 @@ while (true) {
         continue;
     }
     // Sends the custom reply; true when the connection is to close after it.
-    $custom = function ($stage) use ($say, $customAt, $customReply, $customClose) {
+    $custom = function ($stage) use ($say, $customAt, $customReply, $customClose, $customDelay) {
         if ($stage !== $customAt) {
             return null;
         }
+        sleep($customDelay);
         foreach ($customReply as $replyLine) {
             $say($replyLine);
         }
@@ -143,7 +146,11 @@ while (true) {
         if ($log) {
             file_put_contents($log, ('AUTH' === $cmd ? 'AUTH' : trim($line)) . "\n", FILE_APPEND);
         }
-        if ('EHLO' === $cmd || 'HELO' === $cmd) {
+        if (('ehlo' === $customAt && ('EHLO' === $cmd || 'HELO' === $cmd)) || ('quit' === $customAt && 'QUIT' === $cmd)) {
+            if ($custom($customAt)) {
+                break;
+            }
+        } elseif ('EHLO' === $cmd || 'HELO' === $cmd) {
             $say('250-mail.example.test');
             if ('starttls' === $mode || 'starttls' === $customAt) {
                 $say('250-STARTTLS');

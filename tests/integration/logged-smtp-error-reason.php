@@ -899,6 +899,101 @@ return function () {
         }
     });
 
+    // The real waits are 15 and 30 seconds; these keep the suite fast.
+    $impatientMailer = function () {
+        $mailer = new \PHPMailer\PHPMailer\PHPMailer(true);
+        $mailer->setSMTPInstance(new class extends ServerReplies {
+            const CONNECT_TIMEOUT = 2;
+            const REPLY_TIMEOUT = 2;
+        });
+        return $mailer;
+    };
+
+    foreach ([
+        'greeting' => [],
+        'ehlo'     => [],
+        'auth'     => ['auth' => 'yes', 'username' => 'probe-user', 'password' => 'probe-password'],
+        'rcpt'     => [],
+    ] as $stage => $settings) {
+        FsmtpTest::case('a server that goes silent (' . $stage . ') is given up after one wait, with that as the reason', function () use ($start, $stop, $send, $impatientMailer, $stage, $settings) {
+            $server = $start('custom', '', ['FAKE_SMTP_AT' => $stage, 'FAKE_SMTP_REPLY' => '']);
+            $startedAt = microtime(true);
+            try {
+                $result = $send(array_merge(['port' => $server['port']], $settings), $impatientMailer());
+            } finally {
+                $elapsed = microtime(true) - $startedAt;
+                $stop($server);
+            }
+            FsmtpTest::assert(' The server did not reply within 2 seconds.' === substr((string) $result['message'], -43), 'thrown: ' . $result['message']);
+            FsmtpTest::assertSame('failed', $result['status'], 'log status');
+            FsmtpTest::assert($elapsed < 3.9, 'waited more than once: ' . round($elapsed, 1) . 's');
+        });
+    }
+
+    FsmtpTest::case('a server that is slow to accept the message is waited for, so a delivered email is not logged as failed', function () use ($start, $stop, $send, $impatientMailer) {
+        $server = $start('custom', '', ['FAKE_SMTP_AT' => 'eod', 'FAKE_SMTP_DELAY' => '5', 'FAKE_SMTP_REPLY' => base64_encode('250 2.0.0 Ok: queued as FAKE1')]);
+        try {
+            $result = $send(['port' => $server['port']], $impatientMailer());
+        } finally {
+            $stop($server);
+        }
+        FsmtpTest::assertSame(null, $result['message'], 'no failure');
+        FsmtpTest::assertSame('sent', $result['status'], 'log status');
+        FsmtpTest::assertSame(2, $result['smtp']->Timelimit, 'the shorter wait is back');
+    });
+
+    FsmtpTest::case('an unanswered QUIT neither fails a sent email nor hides why another one failed', function () use ($start, $stop, $send, $impatientMailer) {
+        $server = $start('custom', '', ['FAKE_SMTP_AT' => 'quit', 'FAKE_SMTP_REPLY' => '']);
+        try {
+            $sent = $send(['port' => $server['port']], $impatientMailer());
+            // This server does not offer STARTTLS, so asking for TLS is refused.
+            $refused = $send(['port' => $server['port'], 'encryption' => 'tls'], $impatientMailer());
+        } finally {
+            $stop($server);
+        }
+        FsmtpTest::assertSame([null, 'sent'], [$sent['message'], $sent['status']], 'sent email');
+        FsmtpTest::assertSame('failed', $refused['status'], 'refused email');
+        FsmtpTest::assert(false !== strpos($refused['message'], 'command not recognized'), 'the refusal is the reason: ' . $refused['message']);
+        FsmtpTest::assertSame(false, strpos($refused['message'], 'did not reply'), 'QUIT is not the reason: ' . $refused['message']);
+    });
+
+    foreach ([
+        'PHPMailer\'s default'  => [300, 15, 30],
+        'a longer site Timeout'  => [60, 60, 60],
+        'a shorter site Timeout' => [10, 10, 30],
+    ] as $label => $case) {
+        FsmtpTest::case('connection and reply waits: ' . $label, function () use ($start, $stop, $send, $case) {
+            list($timeout, $connectWait, $replyWait) = $case;
+            $smtp = new class extends ServerReplies {
+                public $connectWaits = [];
+
+                protected function getSMTPConnection($host, $port = null, $timeout = 30, $options = [])
+                {
+                    $this->connectWaits[] = $timeout;
+                    return parent::getSMTPConnection($host, $port, $timeout, $options);
+                }
+            };
+            $mailer = new \PHPMailer\PHPMailer\PHPMailer(true);
+            $mailer->Timeout = $timeout;
+            $mailer->setSMTPInstance($smtp);
+            $server = $start('ok');
+            $limit = ini_get('max_execution_time');
+            try {
+                set_time_limit(45);
+                $result = $send(['port' => $server['port']], $mailer);
+                $raised = (int) ini_get('max_execution_time');
+            } finally {
+                set_time_limit((int) $limit);
+                $stop($server);
+            }
+            FsmtpTest::assertSame('sent', $result['status'], 'log status');
+            FsmtpTest::assertSame([$connectWait], $smtp->connectWaits, 'connection wait');
+            FsmtpTest::assertSame($replyWait, $smtp->Timelimit, 'reply wait');
+            FsmtpTest::assertSame($timeout, $mailer->Timeout, 'the shared PHPMailer keeps its own Timeout');
+            FsmtpTest::assertSame(max(45, $timeout), $raised, 'PHP gets the running time PHPMailer gave it before');
+        });
+    }
+
     FsmtpTest::case('a successful send is logged as before', function () use ($start, $stop, $send) {
         $server = $start('ok');
         try {
