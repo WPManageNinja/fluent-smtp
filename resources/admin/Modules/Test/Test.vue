@@ -81,7 +81,7 @@
                     >{{ inactiveMessage }}</el-alert>
                 </div>
 
-                <el-alert v-if="debug_info" type="error" :title="debug_info.message" show-icon/>
+                <el-alert v-if="debug_info" type="error" :title="debug_info.message" :description="debug_info.hint" show-icon/>
             </div>
 
             <div v-else class="fsm_card_body">

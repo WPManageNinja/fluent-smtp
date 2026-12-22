@@ -8,6 +8,7 @@ use FluentMail\App\Services\Notification\Manager as NotificationManager;
 use FluentMail\Includes\Request\Request;
 use FluentMail\Includes\Support\Arr;
 use FluentMail\Includes\Support\ValidationException;
+use FluentMail\App\Services\Mailer\BaseHandler;
 use FluentMail\App\Services\Mailer\Providers\Factory;
 use FluentMail\App\Services\ConnectionHealth;
 use FluentMail\App\Services\Converter;
@@ -311,6 +312,7 @@ class SettingsController extends Controller
     {
         return $this->sendError([
             'message' => $response->get_error_message(),
+            'hint'    => BaseHandler::lastHint(),
             'errors'  => $response->get_error_data()
         ], 422);
     }

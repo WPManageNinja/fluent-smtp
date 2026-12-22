@@ -43,6 +43,32 @@ class BaseHandler
     protected $sendDurationMs = null;
 
     /**
+     * What the admin can check about the send that just failed. Set by a provider that can tell, before handleResponse().
+     *
+     * @var string
+     */
+    protected $hint = '';
+
+    /**
+     * The hint of the last send through any connection, '' when it succeeded or had none.
+     *
+     * @var string
+     */
+    protected static $lastHint = '';
+
+    /**
+     * What the admin can check about the last failed send, for the test screen and WP-CLI.
+     *
+     * wp_mail_failed carries only PHPMailer's exception, which has no place for it.
+     *
+     * @return string
+     */
+    public static function lastHint()
+    {
+        return self::$lastHint;
+    }
+
+    /**
      * Set once this plugin's SMTP provider has pointed the shared PHPMailer
      * instance at a relay, and cleared again at the start of the next send.
      *
@@ -833,7 +859,18 @@ class BaseHandler
                 'errors'  => $response->get_error_data()
             ];
 
+            // The handler can serve the next send too, so the hint is taken, not read.
+            $hint = $this->hint;
+            $this->hint = '';
+
+            if ($hint) {
+                $errorResponse['hint'] = $hint;
+            }
+
             $status = $this->processResponse($errorResponse, false);
+
+            // After processResponse(), which may have sent through the fallback connection.
+            self::$lastHint = $status ? '' : $hint;
 
             if ( !$status ) {
                 throw new \PHPMailer\PHPMailer\Exception($message, $code); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
@@ -842,6 +879,10 @@ class BaseHandler
             }
 
         } else {
+            // Set by a first attempt that failed before the retry went through.
+            $this->hint = '';
+            self::$lastHint = '';
+
             return $this->processResponse($response, true);
         }
     }

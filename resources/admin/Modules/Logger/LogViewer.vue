@@ -117,6 +117,7 @@
                 <div v-if="failureReason" class="fss_log_failure">
                     <strong>{{ $t('Why it failed') }}</strong>
                     <p>{{ failureReason }}</p>
+                    <p v-if="log.response.hint">{{ log.response.hint }}</p>
                 </div>
 
                 <el-collapse v-model="activeName" style="margin-top:10px;">

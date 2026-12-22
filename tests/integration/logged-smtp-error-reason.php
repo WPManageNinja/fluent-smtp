@@ -994,6 +994,78 @@ return function () {
         });
     }
 
+    // What the admin is told to check, against the reply or failure a real server produces. The key is a part of the hint.
+    $login = ['auth' => 'yes', 'username' => 'probe-user', 'password' => 'wrong-password'];
+    $reply = function ($at, $line, $close = '') {
+        return ['FAKE_SMTP_AT' => $at, 'FAKE_SMTP_REPLY' => base64_encode($line), 'FAKE_SMTP_CLOSE' => $close];
+    };
+    $hints = [
+        'a 421 greeting'                         => ['greet', [], [], 'refused for now'],
+        'a 554 greeting'                         => ['greet554', [], [], 'refuses connections from this website'],
+        'a refused login'                        => ['auth', $login, [], 'refused the login'],
+        'a login the server does not offer'      => ['noauth', $login, [], 'offers no login'],
+        'a 454 to the login'                     => ['custom', $login, $reply('auth', '454 4.7.0 Temporary authentication failure'), 'refused for now'],
+        'a refused sender'                       => ['sender', [], [], 'does not accept the From address'],
+        'a refused recipient'                    => ['rcpt', [], [], 'refused the recipient'],
+        'a refused message'                      => ['data', [], [], 'refused the message itself'],
+        'a message that is too large'            => ['custom', [], $reply('eod', '552 5.3.4 Message size exceeds fixed limit'), 'larger than the server accepts'],
+        'a 451 after the message'                => ['custom', [], $reply('eod', '451 4.3.0 Error: queue file write error'), 'refused for now'],
+        'a server that wants a login'            => ['custom', [], $reply('mail', '530 5.7.0 Authentication required'), 'needs a login'],
+        'a server that wants STARTTLS'           => ['custom', [], $reply('mail', '530 5.7.0 Must issue a STARTTLS command first'), 'only accepts email over an encrypted connection'],
+        'relaying refused without a login'       => ['custom', [], $reply('rcpt', '554 5.7.1 <to@example.test>: Relay access denied'), 'needs a login'],
+        'relaying refused with a login (Zoho)'   => ['custom', $login, $reply('mail', '553 Relaying disallowed as sender@example.test'), 'does not accept the From address'],
+        'a sender refused at the recipient (Postfix)' => ['custom', [], $reply('rcpt', '553 5.7.1 <sender@example.test>: Sender address rejected: not owned by user u'), 'does not accept the From address'],
+        'a sender refused after the message (SES)' => ['custom', $login, $reply('eod', '554 Message rejected: Email address is not verified.'), 'does not accept the From address'],
+        'an untrusted certificate, SSL'          => ['ssl', ['encryption' => 'ssl'], [], 'encrypted connection could not be set up'],
+        'an untrusted certificate, TLS'          => ['starttls', ['encryption' => 'tls'], [], 'encrypted connection could not be set up'],
+        'SSL on a port without it'               => ['ok', ['encryption' => 'ssl'], [], 'encrypted connection could not be set up'],
+        'TLS on a port without it'               => ['ok', ['encryption' => 'tls'], [], 'does not offer TLS on this port'],
+        'a host that does not exist'             => ['ok', ['host' => 'smtp.fluentsmtp-suite.invalid'], [], 'SMTP Host was not found'],
+        'nothing listening on the port'          => [null, [], [], 'could not be reached'],
+        'a silent server'                        => ['custom', [], $reply('greeting', ''), 'said nothing'],
+        'a server that goes silent later'        => ['custom', [], $reply('mail', ''), 'stopped answering'],
+        'a connection dropped without a reply'   => ['custom', [], $reply('mail', '', '1'), ''],
+    ];
+    foreach ($hints as $label => $case) {
+        FsmtpTest::case('hint: ' . $label, function () use ($start, $stop, $send, $impatientMailer, $case) {
+            list($mode, $settings, $environment, $expected) = $case;
+            $server = $start($mode ?: 'ok', '', $environment);
+            if (!$mode) {
+                $stop($server);
+            }
+            try {
+                $result = $send(array_merge(['port' => $server['port']], $settings), $impatientMailer());
+            } finally {
+                if ($mode) {
+                    $stop($server);
+                }
+            }
+            $hint = isset($result['response']['hint']) ? $result['response']['hint'] : '';
+            FsmtpTest::assertSame('failed', $result['status'], 'log status');
+            FsmtpTest::assert($expected ? false !== strpos($hint, $expected) : '' === $hint, 'hint for "' . $result['message'] . '": ' . $hint);
+            FsmtpTest::assertSame($hint, SmtpHandler::lastHint(), 'the test screen and WP-CLI get the logged hint');
+            FsmtpTest::assert(!$hint || false === strpos($result['message'], $hint), 'the thrown message stays the server\'s own');
+        });
+    }
+
+    FsmtpTest::case('hint: a send that works clears the hint of the failure before it', function () use ($start, $stop, $send) {
+        $server = $start('rcpt');
+        try {
+            $send(['port' => $server['port']]);
+        } finally {
+            $stop($server);
+        }
+        FsmtpTest::assert('' !== SmtpHandler::lastHint(), 'the failure left a hint');
+        $server = $start('ok');
+        try {
+            $result = $send(['port' => $server['port']]);
+        } finally {
+            $stop($server);
+        }
+        FsmtpTest::assertSame('sent', $result['status'], 'log status');
+        FsmtpTest::assertSame('', SmtpHandler::lastHint(), 'no hint');
+    });
+
     FsmtpTest::case('a successful send is logged as before', function () use ($start, $stop, $send) {
         $server = $start('ok');
         try {
