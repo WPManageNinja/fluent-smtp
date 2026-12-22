@@ -102,7 +102,16 @@ return function () {
                 $shown = \FluentMail\App\Services\SecretMasker::maskFields($offer['settings']);
                 FsmtpTest::assertSame(\FluentMail\App\Services\SecretMasker::MASK, $shown['password'], 'the page gets the password masked');
 
-                $result = FsmtpTest::ajax('POST', '/settings', ['connection' => $shown, 'connection_key' => 'false', 'simulate_emails' => 'yes']);
+                FsmtpTest::assertSame('wp_mail_smtp', isset($offer['source']) ? $offer['source'] : null, 'the offer names where it was read from');
+
+                // The masked password is put back only for the source the page was shown.
+                foreach (['none' => [], 'another plugin' => ['import_source' => 'easy_wp_smtp']] as $label => $source) {
+                    $refused = FsmtpTest::ajax('POST', '/settings', ['connection' => $shown, 'connection_key' => 'false'] + $source);
+                    FsmtpTest::assertSame(422, $refused['status'], 'source ' . $label . ': HTTP status');
+                    FsmtpTest::assertSame([], (new Settings())->getConnections(), 'source ' . $label . ': nothing stored');
+                }
+
+                $result = FsmtpTest::ajax('POST', '/settings', ['connection' => $shown, 'connection_key' => 'false', 'simulate_emails' => 'yes', 'import_source' => $offer['source']]);
                 $connections = (new Settings())->getConnections();
                 $saved = $connections ? reset($connections)['provider_settings'] : [];
 

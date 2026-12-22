@@ -99,7 +99,7 @@ class SettingsController extends Controller
             $storedConnection = $this->getStoredConnection(
                 Arr::get($data, 'connection_key'),
                 Arr::get($data, 'connection.provider')
-            ) ?: $this->getSuggestedConnection(Arr::get($data, 'connection.provider'));
+            ) ?: $this->getSuggestedConnection(Arr::get($data, 'connection.provider'), (string) Arr::get($data, 'import_source'));
 
             if (
                 Arr::get($data, 'connection.password') === SecretMasker::MASK
@@ -187,15 +187,16 @@ class SettingsController extends Controller
      * without a stored value behind it is an error, not an import.
      *
      * @param string|null $provider
+     * @param string $source The source the page was offered, as the form sent it back.
      * @return array
      */
-    protected function getSuggestedConnection($provider)
+    protected function getSuggestedConnection($provider, $source)
     {
         if (!empty((new Settings())->getConnections())) {
             return [];
         }
 
-        return (new Converter())->suggestedSettingsFor($provider);
+        return (new Converter())->suggestedSettingsFor($provider, $source);
     }
 
     public function storeMiscSettings(Request $request, Settings $settings)
