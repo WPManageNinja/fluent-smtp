@@ -432,7 +432,7 @@ class LoggerController extends Controller
                 }
             }
         }
-        $message = __('The selected emails have been resent.', 'fluent-smtp');
+        $message = $sentMeanwhile && $sentMeanwhile === count($logIds) ? '' : __('The selected emails have been resent.', 'fluent-smtp');
 
         if ($withoutAttachments) {
             $message .= sprintf(
@@ -461,7 +461,7 @@ class LoggerController extends Controller
         }
 
         return $this->sendSuccess([
-            'message'             => $message,
+            'message'             => ltrim($message),
             'without_attachments' => $withoutAttachments
         ]);
 

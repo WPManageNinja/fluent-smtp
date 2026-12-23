@@ -926,6 +926,9 @@ return function () {
             $response = FsmtpTest::ajax('POST', '/logs/retry-bulk', ['log_ids' => [$second, $sent], 'failed_ids' => [$second]]);
             FsmtpTest::assertSame([0, 2], [(int) $row($second)['retries'], (int) $row($sent)['retries']], 'retries of a list from an old page');
             FsmtpTest::assert(false !== strpos(FsmtpTest::ajaxMessage($response), '1 had been sent in the meantime'), 'message: ' . FsmtpTest::ajaxMessage($response));
+
+            $response = FsmtpTest::ajax('POST', '/logs/retry-bulk', ['log_ids' => [$second], 'failed_ids' => [$second]]);
+            FsmtpTest::assertSame('1 had been sent in the meantime, and did not go out again.', FsmtpTest::ajaxMessage($response), 'message when nothing was sent');
         });
     });
 
