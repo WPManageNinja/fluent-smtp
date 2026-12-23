@@ -8,6 +8,7 @@ use FluentMail\App\Services\Notification\Manager as NotificationManager;
 use FluentMail\Includes\Request\Request;
 use FluentMail\Includes\Support\Arr;
 use FluentMail\Includes\Support\ValidationException;
+use FluentMail\App\Services\Mailer\BaseHandler;
 use FluentMail\App\Services\Mailer\Providers\Factory;
 use FluentMail\App\Services\ConnectionHealth;
 use FluentMail\App\Services\Converter;
@@ -180,7 +181,15 @@ class SettingsController extends Controller
         $this->verify();
 
         $misc = $request->get('settings');
-        $settings->updateMiscSettings($misc);
+
+        if (!is_array($misc)) {
+            return $this->sendError([
+                'message' => __('The settings could not be saved. Please reload the page and try again.', 'fluent-smtp')
+            ], 422);
+        }
+
+        // getMisc() has every known key, and the ones an older version or another plugin has stored.
+        $settings->updateMiscSettings(array_intersect_key($misc, $settings->getMisc()));
         $this->sendSuccess([
             'message' => __('General settings saved.', 'fluent-smtp')
         ]);
@@ -236,7 +245,8 @@ class SettingsController extends Controller
                 'message'          => __('Email delivered successfully.', 'fluent-smtp'),
                 'time_taken'       => round($timeTaken, 3),
                 'time_taken_human' => $this->formatDuration($timeTaken),
-                'throughput'       => $this->throughputFromDuration($timeTaken)
+                'throughput'       => $this->throughputFromDuration($timeTaken),
+                'sender_notice'    => $settings->testSenderNotice(Arr::get($data, 'from'))
             ]);
         } catch (\Throwable $e) {
             /*
@@ -311,7 +321,9 @@ class SettingsController extends Controller
     {
         return $this->sendError([
             'message' => $response->get_error_message(),
-            'errors'  => $response->get_error_data()
+            'hint'    => BaseHandler::lastHint(),
+            'errors'  => $response->get_error_data(),
+            'sender_notice' => (new Settings())->testSenderNotice($this->request->get('from'))
         ], 422);
     }
 

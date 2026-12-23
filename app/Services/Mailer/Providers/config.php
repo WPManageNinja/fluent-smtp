@@ -480,6 +480,7 @@ return [
         'disable_fluentcrm_logs'  => 'no',
         'simulate_emails'         => 'no',
         'send_as_text'            => 'no',
+        'auto_retry'              => 'no',
         'default_connection'      => '',
         'fallback_connection'     => ''
     ]

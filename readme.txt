@@ -54,11 +54,12 @@ FluentSMTP is built for speed, reliability and scale.
 * Email routing across multiple email connections
 * Connect any email service provider or SMTP server
 * Fallback email connection when the primary one fails
+* Automatic retry of failed emails
 * Email logging with full headers, body and server response
 * Resend any logged email to any recipient
 * Detailed email reporting and charts
 * Daily connection health monitoring
-* Failure alerts via Telegram, Slack, Discord and Pushover
+* Failure alerts via Slack, Microsoft Teams, Telegram, Discord, Pushover and webhooks
 * WP-CLI support
 * A fast, modern admin with a dark theme
 
@@ -179,8 +180,8 @@ Manage FluentSMTP from the terminal, which matters most when the emails you need
 * <code>wp fluent-smtp stats</code> - sent and failed counts
 * <code>wp fluent-smtp prune-logs</code> - clean up old email logs
 
-== 🚀 Real-time Notifications on Email Failures via Telegram, Slack, Discord and Pushover 🚀 ==
-Connect Telegram, Slack, Discord or Pushover, as many as you want at once, and FluentSMTP messages you there the moment an email fails to send, so you find out before your customers do.
+== 🚀 Real-time Notifications on Email Failures via Slack, Teams, Telegram, Discord, Pushover and Webhooks 🚀 ==
+Connect Slack, Microsoft Teams, Telegram, Discord, Pushover or your own webhook (Zapier, Make, n8n, ntfy, Google Chat, Mattermost) in the JSON format it expects, as many as you want at once, and FluentSMTP messages you there the moment an email fails to send, so you find out before your customers do.
 
 == 🚀 Security 🚀 ==
 FluentSMTP is built with security and scale in mind, and gives you several ways to keep your credentials and your sending safe.
@@ -256,7 +257,7 @@ FluentSMTP connects to outside services only for features you use:
 
 * **Your email service.** Each email is sent to the provider you connect (for example Amazon SES, Gmail, Microsoft 365, SendGrid, Mailgun, Postmark, Brevo, SparkPost, Netcore, Elastic Email, SMTP2GO, Cloudflare or toSend), with its recipients, content and attachments. Gmail and Microsoft 365 connections also renew their sign-in token once a day. The provider's own terms and privacy policy apply.
 * **fluentsmtp.com.** The built-in documentation loads from fluentsmtp.com when you open it (cached for 6 hours). It is also used when you turn these on: the Gmail / Google Workspace sign-in redirects through fluentsmtp.com/gapi/; Telegram failure alerts are relayed through fluentsmtp.com, with the provider name and error message; connecting the Slack bot registers your site there; and the optional newsletter signup sends your name and email. [Terms](https://fluentsmtp.com/terms-and-conditions/), [Privacy Policy](https://fluentsmtp.com/privacy-policy/).
-* **Discord, Slack and Pushover.** Failure alerts go straight to the webhook or account you add.
+* **Slack, Microsoft Teams, Discord, Pushover and webhooks.** Failure alerts go straight to the webhook or account you add, with the site address, the recipient, the subject and the error.
 
 == Installation ==
 1. Install FluentSMTP either via the WordPress.org plugin repository or by uploading the files to your server.
@@ -326,7 +327,28 @@ Yes. FluentSMTP has a native toSend integration. Create an API key in the toSend
 
 = How do I know if one of my connections has stopped working? =
 
-FluentSMTP checks every connection once a day. If one starts failing, from an expired OAuth token or a revoked API key, it is flagged on the dashboard and sent to your configured notification channels (Telegram, Slack, Discord or Pushover). You can also run <code>wp fluent-smtp health</code> from the command line at any time.
+FluentSMTP checks every connection once a day. If one starts failing, from an expired OAuth token or a revoked API key, it is flagged on the dashboard and sent to your configured notification channels (Slack, Microsoft Teams, Telegram, Discord, Pushover or a webhook). You can also run <code>wp fluent-smtp health</code> from the command line at any time.
+
+= Can FluentSMTP try again when an email fails? =
+
+Yes. Turn on "Retry Failed Emails" in the General Settings. FluentSMTP then tries again after 2 minutes, 15 minutes and 1 hour, through the same connection first and then through your fallback connection. Failure alerts wait for the first retry. Retries run on WP-Cron, so on a site with very few visits they can start later.
+
+An email is not tried again when the service may have accepted it, when the server refused it for good, or when one of its attachments was changed or is no longer on the server. When you retry an email by hand, its automatic retries end. FluentCRM campaign emails are not included, because FluentCRM can resend them itself. Developers can change this with the <code>fluentsmtp_auto_retry_delays</code> and <code>fluentsmtp_should_auto_retry</code> filters.
+
+= Why do I have to enter my SMTP password or API key again and again? =
+
+FluentSMTP encrypts it with the security keys in your wp-config.php. When those keys change, it can no longer be read. Some security plugins and hosts change them on a schedule. To stop this, add your own keys to wp-config.php, each with a long random value, and then save the connection again:
+
+<code>define('FLUENTMAIL_ENCRYPT_KEY', 'your-long-random-value');</code>
+<code>define('FLUENTMAIL_ENCRYPT_SALT', 'another-long-random-value');</code>
+
+= Who can open FluentSMTP on a multisite network? =
+
+Only super admins. Whoever can open it can read the logged emails and choose the server that sends them, and a password reset email of a super admin can be one of those. Emails, alerts and reports of every site keep working as they are set up.
+
+If you trust the administrators of the single sites with that, add this to a file in wp-content/mu-plugins:
+
+<code>add_filter('fluent_mail/manage_capability', function () { return 'manage_options'; });</code>
 
 = Can I use FluentSMTP from WP-CLI? =
 

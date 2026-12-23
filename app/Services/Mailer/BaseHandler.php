@@ -6,6 +6,7 @@ use Exception;
 use InvalidArgumentException;
 use FluentMail\App\Models\Logger;
 use FluentMail\App\Models\Settings;
+use FluentMail\App\Services\SecretMasker;
 use FluentMail\Includes\Support\Arr;
 use FluentMail\Includes\Core\Application;
 use FluentMail\App\Services\Mailer\Manager;
@@ -41,6 +42,158 @@ class BaseHandler
     protected $sendStartedAt = null;
 
     protected $sendDurationMs = null;
+
+    /**
+     * What the admin can check about the send that just failed. Set by a provider that can tell, before handleResponse().
+     *
+     * @var string
+     */
+    protected $hint = '';
+
+    /**
+     * The service may have accepted the email that failed: its answer was lost, or it took some of the recipients.
+     */
+    const MAYBE_ACCEPTED = 'accepted';
+
+    /**
+     * The service refused the email, and will refuse it again.
+     */
+    const REFUSED = 'refused';
+
+    /**
+     * Why the send that just failed must not be tried again, one of the two above. Set by a provider that can tell, before handleResponse().
+     *
+     * @var string
+     */
+    protected $noRetry = '';
+
+    /**
+     * The same for the last send through any connection, '' when it succeeded or can be tried again.
+     *
+     * @var string
+     */
+    protected static $lastNoRetry = '';
+
+    /**
+     * Set while an email from the log is sent again. Its own row records the result.
+     *
+     * @var bool
+     */
+    protected static $loggingPaused = false;
+
+    /**
+     * The hint of the last send through any connection, '' when it succeeded or had none.
+     *
+     * @var string
+     */
+    protected static $lastHint = '';
+
+    /**
+     * What the admin can check about the last failed send, for the test screen and WP-CLI.
+     *
+     * wp_mail_failed carries only PHPMailer's exception, which has no place for it.
+     *
+     * @return string
+     */
+    public static function lastHint()
+    {
+        return self::$lastHint;
+    }
+
+    /**
+     * Why the last failed send must not be tried again, '' when it can be.
+     *
+     * @return string
+     */
+    public static function lastNoRetryReason()
+    {
+        return self::$lastNoRetry;
+    }
+
+    /**
+     * Forget the last failure, for a caller that asks about the send it makes next.
+     *
+     * @return void
+     */
+    public static function forgetLastFailure()
+    {
+        self::$lastHint = '';
+        self::$lastNoRetry = '';
+    }
+
+    /**
+     * Send without a new log row, alerts or the fallback connection.
+     *
+     * @param callable $send
+     * @return mixed What the callback returns.
+     */
+    public static function withoutLogging(callable $send)
+    {
+        $wasPaused = self::$loggingPaused;
+        self::$loggingPaused = true;
+
+        try {
+            return $send();
+        } finally {
+            self::$loggingPaused = $wasPaused;
+        }
+    }
+
+    /**
+     * Whether an API request ended without an answer after it was sent, so the
+     * service may have accepted the email. A connection that was never made is
+     * not one of these.
+     *
+     * @param string     $message
+     * @param int|string $code An HTTP status, or a WP_Error code such as http_request_failed or curl_56.
+     * @param mixed      $data The error's data. Amazon SES puts cURL's error number there.
+     * @return bool
+     */
+    protected static function isAnswerLost($message, $code, $data = null)
+    {
+        $message = (string) $message;
+        $status = is_numeric($code) ? (int) $code : 0;
+
+        // A gateway that gave up on the service, or a success that came without the message ID.
+        if (in_array($status, [502, 504, 520, 524], true) || ($status >= 200 && $status < 300)) {
+            return true;
+        }
+
+        $curlError = 0;
+
+        if (preg_match('/^curl_(\d+)$/', (string) $code, $match) || preg_match('/cURL error (\d+)/i', $message, $match)) {
+            $curlError = (int) $match[1];
+        } elseif (is_array($data) && !empty($data['curl'])) {
+            $curlError = (int) Arr::get($data, 'code');
+        }
+
+        if ($curlError === 28) {
+            // Any timeout. Only these say that there was no connection yet.
+            return !preg_match('/(connection|resolving) timed out|connection timeout|failed to connect/i', $message);
+        }
+
+        if ($curlError) {
+            // The errors from before the request goes out: URL, proxy, DNS, connection, TLS and its certificates.
+            return !in_array($curlError, [1, 2, 3, 4, 5, 6, 7, 35, 51, 53, 54, 58, 59, 60, 66, 77, 80, 82, 83, 90, 91, 97, 98], true);
+        }
+
+        // Without cURL, WordPress uses fsockopen() and Google's library uses PHP streams.
+        return (bool) preg_match('/could not be parsed|header\/body separator|while creating the response|unable to read from stream|timed out after .* bytes|fsocket timed out|empty reply|(recv|send) failure|SSL_(read|write)|transfer closed|HTTP\/2 stream|connection died/i', $message);
+    }
+
+    /**
+     * Note a lost answer, for a provider that gives handleResponse() a code of its own.
+     *
+     * @param string     $message
+     * @param int|string $code The code the service or the connection gave.
+     * @return void
+     */
+    protected function noteLostAnswer($message, $code)
+    {
+        if (self::isAnswerLost($message, $code)) {
+            $this->noRetry = self::MAYBE_ACCEPTED;
+        }
+    }
 
     /**
      * Set once this plugin's SMTP provider has pointed the shared PHPMailer
@@ -201,6 +354,20 @@ class BaseHandler
         }
 
         return $this->getSetting('sender_email');
+    }
+
+    /**
+     * The address this connection sends the given message from, without taking the message over.
+     *
+     * @param \PHPMailer\PHPMailer\PHPMailer $phpMailer
+     * @return string
+     */
+    public function getSenderEmailFor($phpMailer)
+    {
+        $handler = clone $this;
+        $handler->phpMailer = $phpMailer;
+
+        return (string)$handler->getSenderEmail();
     }
 
     /**
@@ -833,7 +1000,31 @@ class BaseHandler
                 'errors'  => $response->get_error_data()
             ];
 
+            // The handler can serve the next send too, so the hint is taken, not read.
+            $hint = $this->hint;
+            $this->hint = '';
+
+            // The service only says that the login is wrong.
+            if (SecretMasker::isUnreadable($this->settings)) {
+                $hint = __('The saved password or API key cannot be read, because the security keys in wp-config.php changed. Enter it again in this connection.', 'fluent-smtp');
+            }
+
+            if ($hint) {
+                $errorResponse['hint'] = $hint;
+            }
+
+            $noRetry = $this->noRetry ?: (self::isAnswerLost($message, $response->get_error_code(), $response->get_error_data()) ? self::MAYBE_ACCEPTED : '');
+            $this->noRetry = '';
+
+            if ($noRetry) {
+                $this->attributes['extra']['no_retry'] = $noRetry;
+            }
+
             $status = $this->processResponse($errorResponse, false);
+
+            // After processResponse(), which may have sent through the fallback connection.
+            self::$lastHint = $status ? '' : $hint;
+            self::$lastNoRetry = $status ? '' : $noRetry;
 
             if ( !$status ) {
                 throw new \PHPMailer\PHPMailer\Exception($message, $code); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
@@ -842,6 +1033,11 @@ class BaseHandler
             }
 
         } else {
+            // Set by a first attempt that failed before the retry went through.
+            $this->hint = '';
+            $this->noRetry = '';
+            self::forgetLastFailure();
+
             return $this->processResponse($response, true);
         }
     }
@@ -899,6 +1095,7 @@ class BaseHandler
                 } else {
                     $row['response']['fallback'] = __('Tried to send using fallback but failed. ', 'fluent-smtp') . $this->attributes['from'];
                     $row['response']['fallback_response'] = $response;
+                    $data['extra'] = self::extraAfterFailedFallback($data['extra'], $row);
                 }
 
                 $data['response'] = $this->serialize( $row['response']);
@@ -954,6 +1151,31 @@ class BaseHandler
         }
 
         return $status;
+    }
+
+    /**
+     * The row's `extra` after the fallback connection failed too. The row now
+     * describes that second send, and an automatic retry needs two facts of the first.
+     *
+     * @param string $extra
+     * @param array  $row The row as the first send left it.
+     * @return string
+     */
+    protected static function extraAfterFailedFallback($extra, $row)
+    {
+        $extra = (array) maybe_unserialize($extra);
+        $extra['first_from'] = $row['from'];
+
+        $firstReason = Arr::get((array) $row['extra'], 'no_retry');
+
+        if ($firstReason === self::MAYBE_ACCEPTED) {
+            $extra['no_retry'] = self::MAYBE_ACCEPTED;
+        } elseif ($firstReason !== self::REFUSED && Arr::get($extra, 'no_retry') === self::REFUSED) {
+            // Refused by the fallback connection only. The first one can still take it later.
+            unset($extra['no_retry']);
+        }
+
+        return serialize($extra);
     }
 
     /**
@@ -1048,7 +1270,7 @@ class BaseHandler
         if($this->existing_row_id) {
             return true;
         }
-        if (defined('FLUENTMAIL_LOG_OFF') && FLUENTMAIL_LOG_OFF) {
+        if (self::$loggingPaused || (defined('FLUENTMAIL_LOG_OFF') && FLUENTMAIL_LOG_OFF)) {
             return false;
         }
 

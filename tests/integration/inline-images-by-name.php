@@ -322,7 +322,7 @@ return function () {
 
     FsmtpTest::case('Brevo: the request is edited while the log row and the PHPMailer object keep the original', function () use ($brevoRequest, $image) {
         if (defined('FLUENTMAIL_LOG_OFF')) {
-            FsmtpTest::skip('an earlier resend in this process turned logging off (FLUENTMAIL_LOG_OFF)');
+            FsmtpTest::skip('logging is turned off in this process (FLUENTMAIL_LOG_OFF)');
             return;
         }
 
@@ -433,7 +433,7 @@ return function () {
 
     FsmtpTest::case('Elastic Email: the log row keeps the original HTML, which a resend uses', function () use ($elastic, $image) {
         if (defined('FLUENTMAIL_LOG_OFF')) {
-            FsmtpTest::skip('an earlier resend in this process turned logging off (FLUENTMAIL_LOG_OFF)');
+            FsmtpTest::skip('logging is turned off in this process (FLUENTMAIL_LOG_OFF)');
             return;
         }
 

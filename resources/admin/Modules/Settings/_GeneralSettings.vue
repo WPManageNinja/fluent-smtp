@@ -54,6 +54,18 @@
 
         <div class="fsm_toggle">
             <div class="fsm_toggle_main">
+                <el-switch v-model="settings.misc.auto_retry" :aria-label="$t('Retry Failed Emails')"
+                           active-value="yes" inactive-value="no"/>
+                <span class="fsm_toggle_title" @click="toggle('auto_retry')">{{ $t('Retry Failed Emails') }}</span>
+            </div>
+            <div class="fsm_toggle_body">
+                <p>{{ $t('__AUTO_RETRY_LABEL') }}</p>
+                <p v-if="settings.misc.auto_retry == 'yes'">{{ $t('__AUTO_RETRY_DETAILS') }}</p>
+            </div>
+        </div>
+
+        <div class="fsm_toggle">
+            <div class="fsm_toggle_main">
                 <el-switch v-model="settings.misc.simulate_emails" :aria-label="$t('Email Simulation')"
                            active-value="yes" inactive-value="no"/>
                 <span class="fsm_toggle_title" @click="toggle('simulate_emails')">{{ $t('Email Simulation') }}</span>

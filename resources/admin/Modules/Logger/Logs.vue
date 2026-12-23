@@ -111,6 +111,9 @@
                                     <span class="fsm_tag" :class="statusClass(scope.row.status)">
                                         {{ statusLabel(scope.row.status) }}
                                     </span>
+                                    <span v-if="scope.row.status == 'failed' && scope.row.next_retry" class="fsm_log_next_retry">
+                                        {{ $t('Will retry') }}
+                                    </span>
                                 </template>
                             </el-table-column>
 
@@ -430,6 +433,10 @@ export default {
                     title: this.$t('Error'),
                     message: this.$errorMessage(error)
                 });
+                // Trying it by hand ends the automatic retries, once the server got that far.
+                if (error.responseJSON?.data?.next_retry === '') {
+                    row.next_retry = '';
+                }
                 return false;
             }).always(() => {
                 this.loading = false;
@@ -560,7 +567,8 @@ export default {
         sendResendBulk(selectedIds) {
             this.loading = true;
             this.$post('logs/retry-bulk', {
-                log_ids: selectedIds
+                log_ids: selectedIds,
+                failed_ids: (this.logs || []).filter(row => row.status === 'failed' && selectedIds.includes(row.id)).map(row => row.id)
             }).then(res => {
                 if (res.data.without_attachments) {
                     this.$notify.warning({

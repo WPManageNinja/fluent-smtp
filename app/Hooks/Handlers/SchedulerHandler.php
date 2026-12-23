@@ -4,6 +4,7 @@ namespace FluentMail\App\Hooks\Handlers;
 
 use FluentMail\App\Models\Logger;
 use FluentMail\App\Models\Settings;
+use FluentMail\App\Services\AutoRetry;
 use FluentMail\App\Services\ConnectionHealth;
 use FluentMail\App\Services\NotificationHelper;
 use FluentMail\App\Services\Notification\Manager as NotificationManager;
@@ -22,6 +23,7 @@ class SchedulerHandler
         add_action('fluentsmtp_renew_outlook_token', array($this, 'renewOutlookToken'));
 
         add_action('fluentmail_email_sending_failed_no_fallback', array($this, 'maybeSendNotification'), 10, 3);
+        add_action(AutoRetry::EVENT, array($this, 'retryFailedEmails'));
 
         add_action('fluentmail_email_sent_via_fallback', array($this, 'maybeSendFallbackNotification'), 10, 3);
 
@@ -32,7 +34,14 @@ class SchedulerHandler
     {
         $this->deleteOldEmails();
         $this->sendDailyDigest();
+        (new Settings())->upgradeEncryption();
         $this->checkConnectionHealth();
+        (new AutoRetry())->run(true);
+    }
+
+    public function retryFailedEmails()
+    {
+        (new AutoRetry())->run();
     }
 
     /**
@@ -323,6 +332,29 @@ class SchedulerHandler
                     );
                     continue;
                 }
+
+                if ($driver == 'teams') {
+                    NotificationHelper::sendTeamsMessage($message, Arr::get($channelSettings, 'webhook_url'), false);
+                    continue;
+                }
+
+                if ($driver == 'webhook') {
+                    NotificationHelper::sendWebhookMessage(
+                        NotificationHelper::webhookValues(
+                            'connection_failed',
+                            /* translators: %s: site title */
+                            sprintf(__('[%s] An email connection stopped working', 'fluent-smtp'), fluentMailSiteTitle()),
+                            $message,
+                            [
+                                'error'        => $errorMessage,
+                                'provider'     => $provider,
+                                'sender_email' => Arr::get($connection, 'sender_email')
+                            ]
+                        ),
+                        $channelSettings
+                    );
+                    continue;
+                }
             }
         }
     }
@@ -409,6 +441,11 @@ class SchedulerHandler
 
     public function maybeSendNotification($rowId, $handler, $logData = [])
     {
+        // The alert waits until the first automatic retry fails too.
+        if ((new AutoRetry())->queue($rowId, $logData)) {
+            return false;
+        }
+
         return $this->sendChannelNotifications($handler, $logData, false);
     }
 
@@ -427,7 +464,7 @@ class SchedulerHandler
      * @param bool $viaFallback
      * @return bool
      */
-    private function sendChannelNotifications($handler, $logData = [], $viaFallback = false)
+    public function sendChannelNotifications($handler, $logData = [], $viaFallback = false)
     {
         $lastNotificationSent = get_option('_fsmtp_last_notification_sent');
         if ($lastNotificationSent && (time() - $lastNotificationSent) < 60) {
@@ -488,6 +525,16 @@ class SchedulerHandler
                     1, // High priority for failed emails
                     NotificationHelper::getNotificationHeading($viaFallback)
                 );
+                continue;
+            }
+
+            if ($driver == 'teams') {
+                NotificationHelper::sendTeamsMessage(NotificationHelper::formatTeamsCard($handler, $logData, $viaFallback), Arr::get($channelSettings, 'webhook_url'), false);
+                continue;
+            }
+
+            if ($driver == 'webhook') {
+                NotificationHelper::sendWebhookMessage(NotificationHelper::webhookValuesForEmail($handler, $logData, $viaFallback), $channelSettings);
                 continue;
             }
         }

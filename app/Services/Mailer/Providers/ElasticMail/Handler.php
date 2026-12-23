@@ -143,6 +143,7 @@ class Handler extends BaseHandler
                         'message' => $responseBody
                     ];
                 } else {
+                    $this->noteLostAnswer('', $code);
                     $returnResponse = new \WP_Error('api_error', $this->errorMessage($responseBody, $code), $responseBody);
                 }
             }

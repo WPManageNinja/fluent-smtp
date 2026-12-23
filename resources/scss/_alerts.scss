@@ -15,6 +15,30 @@
       margin-bottom: 15px;
     }
 
+    // The webhook's form stays open below the buttons of a connected channel.
+    .fss_alert_info + .fss_alert_settings__form {
+      margin-top: 24px;
+    }
+
+    // A form item lays its content out in a row, so a hint needs the full width to go below the field.
+    &__hint {
+      width: 100%;
+      margin: 6px 0 0;
+      color: var(--fsm-text-light);
+      font-size: 13px;
+      line-height: 1.5;
+
+      code {
+        word-break: break-word;
+      }
+    }
+
+    &__template textarea {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
     // Privacy/disclaimer text
     &__privacy-note {
       margin-top: 15px;
