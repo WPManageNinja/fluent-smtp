@@ -60,6 +60,8 @@ class TransStrings
             'After 60 Days' => __('After 60 Days', 'fluent-smtp'),
             'After 7 Days' => __('After 7 Days', 'fluent-smtp'),
             'After 90 Days' => __('After 90 Days', 'fluent-smtp'),
+            'AhaSend API Settings' => __('AhaSend API Settings', 'fluent-smtp'),
+            'AhaSend Account ID' => __('AhaSend Account ID', 'fluent-smtp'),
             'Alerts' => __('Alerts', 'fluent-smtp'),
             'Alerts & Notifications' => __('Alerts & Notifications', 'fluent-smtp'),
             'All' => __('All', 'fluent-smtp'),

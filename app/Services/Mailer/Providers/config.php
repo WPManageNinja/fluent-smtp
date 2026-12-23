@@ -451,6 +451,30 @@ return [
                 'key_store'       => 'db'
             ]
         ],
+        'ahasend'     => [
+            'key'      => 'ahasend',
+            'title'    => __('AhaSend', 'fluent-smtp'),
+            'image'    => fluentMailAssetUrl('images/provider-ahasend.svg'),
+            'help'     => [
+                'title' => esc_html__('Connect AhaSend', 'fluent-smtp'),
+                'doc'   => 'https://ahasend.com/docs/send-api/credentials',
+                'steps' => [
+                    esc_html__('Verify your sender domain in AhaSend and use a sender email on that domain.', 'fluent-smtp'),
+                    esc_html__('In Credentials, choose Add → API Key v2 and allow sending from that domain.', 'fluent-smtp'),
+                    esc_html__('Copy the account ID from your account settings. Saving checks the connection in the AhaSend sandbox without delivering an email.', 'fluent-smtp'),
+                ]
+            ],
+            'provider' => 'AhaSend',
+            'options'  => [
+                'sender_name'        => '',
+                'sender_email'       => '',
+                'force_from_name'    => 'no',
+                'api_key'            => '',
+                'account_id'         => '',
+                'key_store'          => 'db',
+                'disable_encryption' => 'no'
+            ]
+        ],
         'default'     => [
             'key'      => 'default',
             'title'    => __('PHP mail()', 'fluent-smtp'),

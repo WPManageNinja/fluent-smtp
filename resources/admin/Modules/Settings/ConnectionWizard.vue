@@ -215,6 +215,7 @@ import ConnectionProvider from './Partials/_ConnectionSelector';
 import Tosend from "./Partials/Providers/Tosend.vue";
 import TosendSidebar from "./Partials/Providers/TosendSidebar.vue";
 import ProviderHelp from "./Partials/ProviderHelp.vue";
+import ahasend from './Partials/Providers/AhaSend';
 import cloudflare from './Partials/Providers/Cloudflare';
 
 export default {
@@ -238,6 +239,7 @@ export default {
         tosend_sidebar: TosendSidebar,
         ProviderHelp,
         Tosend,
+        ahasend,
         cloudflare
     },
     data() {

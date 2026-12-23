@@ -54,6 +54,7 @@ return array(
     'FluentMail\\App\\Services\\Mailer\\BaseHandler' => $baseDir . '/app/Services/Mailer/BaseHandler.php',
     'FluentMail\\App\\Services\\Mailer\\FluentPHPMailer' => $baseDir . '/app/Services/Mailer/FluentPHPMailer.php',
     'FluentMail\\App\\Services\\Mailer\\Manager' => $baseDir . '/app/Services/Mailer/Manager.php',
+    'FluentMail\\App\\Services\\Mailer\\Providers\\AhaSend\\Handler' => $baseDir . '/app/Services/Mailer/Providers/AhaSend/Handler.php',
     'FluentMail\\App\\Services\\Mailer\\Providers\\AmazonSes\\Handler' => $baseDir . '/app/Services/Mailer/Providers/AmazonSes/Handler.php',
     'FluentMail\\App\\Services\\Mailer\\Providers\\AmazonSes\\SimpleEmailService' => $baseDir . '/app/Services/Mailer/Providers/AmazonSes/SimpleEmailService.php',
     'FluentMail\\App\\Services\\Mailer\\Providers\\AmazonSes\\SimpleEmailServiceMessage' => $baseDir . '/app/Services/Mailer/Providers/AmazonSes/SimpleEmailServiceMessage.php',
