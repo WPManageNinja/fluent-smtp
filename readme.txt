@@ -331,7 +331,7 @@ FluentSMTP checks every connection once a day. If one starts failing, from an ex
 
 = Can FluentSMTP try again when an email fails? =
 
-Yes. Turn on "Retry Failed Emails" in the General Settings. FluentSMTP then tries once more after 5 minutes, through the same connection first and then through your fallback connection. The failure alert waits for this retry. Retries run on WP-Cron, so on a site with very few visits they can start later.
+Yes. Turn on "Retry Failed Emails" in the General Settings. FluentSMTP then tries once more after 5 minutes, through the same connection first and then through your fallback connection. When one email goes out again, the other waiting emails of the same sender follow at once. The failure alert waits for this retry. Retries run on WP-Cron, so on a site with very few visits they can start later.
 
 An email is not tried again when the service may have accepted it, when the server refused it for good, or when one of its attachments was changed or is no longer on the server. When you retry an email by hand, its automatic retry is cancelled. FluentCRM campaign emails are not included, because FluentCRM can resend them itself. Developers can change this with the <code>fluentsmtp_auto_retry_delays</code> and <code>fluentsmtp_should_auto_retry</code> filters.
 

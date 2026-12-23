@@ -270,6 +270,47 @@ return function () {
         });
     });
 
+    FsmtpTest::case('when a retry goes out, the other waiting emails of its sender follow in the same run', function () use ($with, $insert, $retrier, $row, $makeDue, $planned) {
+        $with(function ($table, &$options) use ($insert, $retrier, $row, $makeDue, $planned) {
+            $service = $retrier([['sent' => true], ['sent' => true], ['sent' => true]]);
+            $queue = function ($columns = [], $extra = []) use ($service, $insert, $table) {
+                $service->queue($id = $insert($table, $extra, $columns));
+                return $id;
+            };
+            $due = $queue();
+            $sameSender = $queue(['from' => 'A@example.test']);
+            $otherSender = $queue(['from' => 'Shop <b@example.test>']);
+            $afterFallback = $queue(['from' => 'Suite Sender <b@example.test>'], ['first_from' => 'Suite Sender <a@example.test>']);
+            $beingSent = $insert($table, ['auto_retry' => ['tries' => 1, 'running' => 1], 'retry_at' => time() + 600]);
+            $makeDue($due);
+            $options['cron'] = ['version' => 2];
+            $service->run();
+
+            FsmtpTest::assertSame([$due, $sameSender, $afterFallback], $service->sent, 'sends');
+            FsmtpTest::assertSame(0, $row($otherSender)['extra']['auto_retry']['tries'], 'tries of the other sender');
+            FsmtpTest::assertSame([$row($otherSender)['extra']['retry_at']], $planned($options), 'planned run');
+            FsmtpTest::assertSame(1, $row($beingSent)['extra']['auto_retry']['running'] ?? 0, 'the email that another run is sending');
+            FsmtpTest::assertSame([], $service->alerts, 'alerts');
+        });
+    });
+
+    FsmtpTest::case('when a retry fails, the other waiting emails keep their own time', function () use ($with, $insert, $retrier, $row, $makeDue) {
+        $with(function ($table) use ($insert, $retrier, $row, $makeDue) {
+            foreach ([[[]], [['sent' => true], []], [['sent' => true], ['no_retry' => BaseHandler::REFUSED], []]] as $results) {
+                $service = $retrier($results);
+                $ids = [];
+                foreach (range(1, count($results) + 1) as $number) {
+                    $service->queue($ids[] = $insert($table));
+                }
+                $makeDue($ids[0]);
+                $service->run();
+                FsmtpTest::assertSame(array_slice($ids, 0, -1), $service->sent, 'sends');
+                FsmtpTest::assertSame(0, $row(end($ids))['extra']['auto_retry']['tries'], 'tries of the last email');
+                (new Logger())->updateLog(['status' => 'sent'], ['id' => end($ids)]);
+            }
+        });
+    });
+
     FsmtpTest::case('an email that goes out on a retry gives no alert', function () use ($with, $insert, $retrier, $row, $makeDue) {
         $with(function ($table) use ($insert, $retrier, $row, $makeDue) {
             $id = $insert($table);
