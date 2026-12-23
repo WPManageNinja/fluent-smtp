@@ -378,10 +378,10 @@ We use Patchstack to manage security reports. <a href="https://patchstack.com/da
 
 = 2.6.0 (Date: Dec 23, 2026) =
 - Added an automatic retry of failed emails after 5 minutes. It is off by default; turn it on in the General Settings
-- Added alerts to Microsoft Teams, to any webhook with your own JSON, and to Slack with your own webhook URL
+- Added alerts to Microsoft Teams, to any public https webhook with your own JSON, and to Slack with your own webhook URL
 - Added hints on what to check when an SMTP email fails, and a notice when a test email went out from another sender
 - Changed: on a multisite network, only super admins can open FluentSMTP by default. The FAQ has the filter that lets site administrators in again
-- Changed: SMTP gives up after 15 seconds without a connection or 45 seconds without a greeting, and Discord webhooks need a public https URL
+- Changed: by default, SMTP gives up after 15 seconds without a connection or 45 seconds without a greeting. Discord webhooks need a public https URL
 - Improved security: the SMTP2GO API key is now encrypted in the database
 - Fixed saved passwords getting lost when the security keys in wp-config.php change, alert channels turning themselves on again, the wrong account at the Microsoft sign-in, and other minor issues
 
