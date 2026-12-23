@@ -34,7 +34,7 @@ return function () {
                 'auth'       => 0,
                 'user'       => 'coverage-user',
                 'pass'       => '',
-                'auto_tls'   => 1,
+                'autotls'    => 1,
                 'encryption' => 'tls',
             ],
         ];
