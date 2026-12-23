@@ -171,8 +171,24 @@ class Handler extends BaseHandler
             return new \WP_Error(422, __('API token and Account ID are required.', 'fluent-smtp'));
         }
 
+        $result = $this->requestTokenStatus('accounts/' . rawurlencode($accountId) . '/tokens/verify', $apiKey);
+
+        // The account endpoint only knows account tokens. A user token has its own endpoint.
+        if (is_wp_error($result) && in_array($result->get_error_code(), [401, 403], true)) {
+            $userTokenResult = $this->requestTokenStatus('user/tokens/verify', $apiKey);
+
+            if (!is_wp_error($userTokenResult) || $userTokenResult->get_error_code() === 'token_not_active') {
+                return $userTokenResult;
+            }
+        }
+
+        return $result;
+    }
+
+    protected function requestTokenStatus($path, $apiKey)
+    {
         $response = wp_safe_remote_get(
-            'https://api.cloudflare.com/client/v4/accounts/' . rawurlencode($accountId) . '/tokens/verify',
+            'https://api.cloudflare.com/client/v4/' . $path,
             [
                 'headers' => [
                     'Authorization' => 'Bearer ' . $apiKey,
@@ -196,7 +212,7 @@ class Handler extends BaseHandler
 
         $status = Arr::get($body, 'result.status');
         if ($status !== 'active') {
-            return new \WP_Error(400, sprintf(__('Cloudflare token is not active (status: %s).', 'fluent-smtp'), $status));
+            return new \WP_Error('token_not_active', sprintf(__('Cloudflare token is not active (status: %s).', 'fluent-smtp'), $status));
         }
 
         return [
