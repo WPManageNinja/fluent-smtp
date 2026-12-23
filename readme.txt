@@ -3,7 +3,7 @@ Contributors: techjewel, wpmanageninja, heera, adreastrian
 Tags: smtp, wp mail smtp, amazon ses, sendgrid, mailgun
 Requires at least: 6.5
 Tested up to: 7.2
-Stable tag: 2.5.0
+Stable tag: 2.6.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
@@ -376,6 +376,15 @@ We use Patchstack to manage security reports. <a href="https://patchstack.com/da
 
 == Changelog ==
 
+= 2.6.0 (Date: Dec 23, 2026) =
+- Added automatic retry of failed emails. It is off by default; turn it on in the General Settings
+- Added alerts to Microsoft Teams, to any webhook with your own JSON, and to Slack with your own webhook URL
+- Added hints on what to check when an SMTP email fails, and a notice when a test email went out from another sender
+- Changed: on a multisite network, only super admins can open FluentSMTP by default. The FAQ has the filter that lets site administrators in again
+- Changed: SMTP gives up after 15 seconds without a connection or 45 seconds without a greeting, and Discord webhooks need a public https URL
+- Improved security: the SMTP2GO API key is now encrypted in the database
+- Fixed saved passwords getting lost when the security keys in wp-config.php change, alert channels turning themselves on again, the wrong account at the Microsoft sign-in, and other minor issues
+
 = 2.5.0 (Date: Dec 07, 2026) =
 - Redesigned the connection form, with a sidebar of setup steps for every email service
 - Moved Elastic Email to its v4 API, and added the SparkPost EU region and the remaining Amazon SES regions
@@ -607,6 +616,9 @@ We use Patchstack to manage security reports. <a href="https://patchstack.com/da
 * Let's Make Email Sending Easier!
 
 == Upgrade Notice ==
+
+= 2.6.0 =
+On a multisite network, only super admins can open FluentSMTP by default now. The FAQ shows how to let site administrators in again. Your connections, settings and email logs are kept as they are.
 
 = 2.4.0 =
 FluentSMTP 2.4.0 has a redesigned admin and requires WordPress 6.5 or newer. Your connections, settings and email logs are kept as they are.
