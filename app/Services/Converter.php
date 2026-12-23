@@ -19,127 +19,272 @@ class Converter
      * @param string|null $provider
      * @return array
      */
-    public function suggestedSettingsFor($provider)
+    public function suggestedSettingsFor($provider, $source = null)
     {
         if (!$provider) {
             return [];
         }
 
         $suggestion = $this->getSuggestedConnection();
+
+        // The offer can change between page and save, when another plugin is switched on or off in between.
+        if ($source !== null && (!is_array($suggestion) || Arr::get($suggestion, 'source') !== $source)) {
+            return [];
+        }
         $settings = is_array($suggestion) ? Arr::get($suggestion, 'settings', []) : [];
 
         return Arr::get($settings, 'provider') === $provider ? $settings : [];
     }
 
+    /*
+     * Easy WP SMTP 2 is WP Mail SMTP's code under other names: the same option
+     * layout, encryption and wp-config rules. Each constant is the plugin's prefix
+     * plus the suffix here; the rule says when the plugin lets it override the
+     * stored value: `value` when it is truthy, `defined` whatever it holds, `true`
+     * only when it is true or 'true'.
+     */
+    private static $constants = [
+        'mail.from_name'           => ['MAIL_FROM_NAME', 'value'],
+        'mail.from_email'          => ['MAIL_FROM', 'value'],
+        'mail.mailer'              => ['MAILER', 'value'],
+        'mail.return_path'         => ['SET_RETURN_PATH', 'true'],
+        'mail.from_name_force'     => ['MAIL_FROM_NAME_FORCE', 'true'],
+        'mail.from_email_force'    => ['MAIL_FROM_FORCE', 'true'],
+        'general.do_not_send'      => ['DO_NOT_SEND', 'value'],
+        'smtp.host'                => ['SMTP_HOST', 'value'],
+        'smtp.port'                => ['SMTP_PORT', 'value'],
+        'smtp.encryption'          => ['SSL', 'defined'],
+        'smtp.auth'                => ['SMTP_AUTH', 'defined'],
+        'smtp.autotls'             => ['SMTP_AUTOTLS', 'defined'],
+        'smtp.user'                => ['SMTP_USER', 'value'],
+        'smtp.pass'                => ['SMTP_PASS', 'value'],
+        'amazonses.client_id'      => ['AMAZONSES_CLIENT_ID', 'value'],
+        'amazonses.client_secret'  => ['AMAZONSES_CLIENT_SECRET', 'value'],
+        'amazonses.region'         => ['AMAZONSES_REGION', 'value'],
+        'mailgun.api_key'          => ['MAILGUN_API_KEY', 'value'],
+        'mailgun.domain'           => ['MAILGUN_DOMAIN', 'value'],
+        'mailgun.region'           => ['MAILGUN_REGION', 'value'],
+        'sendgrid.api_key'         => ['SENDGRID_API_KEY', 'value'],
+        'sendinblue.api_key'       => ['SENDINBLUE_API_KEY', 'value'],
+        'smtp2go.api_key'          => ['SMTP2GO_API_KEY', 'value'],
+        'pepipostapi.api_key'      => ['PEPIPOST_API_KEY', 'value'],
+    ];
+
     public function getSuggestedConnection()
     {
-        $wpMailSmtp = $this->maybeWPMailSmtp();
-        if($wpMailSmtp) {
-            return $wpMailSmtp;
+        $offer = false;
+        $real = false;
+        $first = false;
+        $notes = [];
+
+        foreach ($this->sources() as $source) {
+            $answer = $this->{$source['reader']}($source);
+
+            if (isset($answer['settings'])) {
+                $first = $first ?: $answer;
+
+                // These plugins store the PHP mail mailer on activation, so it does not show that one was set up.
+                if ($answer['settings']['provider'] !== 'default') {
+                    $real = $real ?: $answer;
+
+                    if (!$offer && $source['loaded']) {
+                        $offer = $answer;
+                    }
+                }
+            } elseif ($source['loaded'] && isset($answer['unsupported'])) {
+                /* translators: 1: plugin name, 2: the mailer set up in that plugin */
+                $notes[] = sprintf(__('%1$s is set up with a mailer FluentSMTP cannot import (%2$s). Set that connection up by hand.', 'fluent-smtp'), $source['name'], $answer['unsupported']);
+            }
         }
 
-        $easySMTP = $this->maybeEasySmtp();
-        if($easySMTP) {
-            return $easySMTP;
+        // A running plugin's mailer first, then one left behind, then PHP mail.
+        $offer = $offer ?: ($real ?: $first);
+
+        if ($notes) {
+            $offer = ($offer ?: []) + ['notes' => $notes];
         }
 
-        return false;
+        return $offer;
     }
 
-    private function maybeWPMailSmtp()
+    // The plugins settings are imported from. The order decides between two that are equally placed.
+    private function sources()
     {
-        $wpMailSettings = get_option('wp_mail_smtp');
-        if (!$wpMailSettings) {
-            return false;
-        }
+        // Both versions of Easy WP SMTP define this constant.
+        $easy = defined('EasyWPSMTP_PLUGIN_VERSION') ? EasyWPSMTP_PLUGIN_VERSION : false;
 
-        $mailSettings = Arr::get($wpMailSettings, 'mail', []);
-
-        $commonSettings = [
-            'sender_name'      => $this->maybeFromWPMailDefined('mail', 'from_name', Arr::get($mailSettings, 'from_name')),
-            'sender_email'     => $this->maybeFromWPMailDefined('mail', 'from_email', Arr::get($mailSettings, 'from_email')),
-            'force_from_name'  => Arr::get($mailSettings, 'from_name_force') == 1 ? 'yes' : 'no',
-            'force_from_email' => Arr::get($mailSettings, 'from_email_force') == 1 ? 'yes' : 'no',
-            'return_path'      => Arr::get($mailSettings, 'return_path') == 1 ? 'yes' : 'no'
+        $easyLabels = [
+            'title'       => __('Import data from your current plugin (Easy WP SMTP)', 'fluent-smtp'),
+            'button_text' => __('Import From Easy WP SMTP', 'fluent-smtp')
         ];
-
-        // Let's try the SMTP First
-        $mailer = Arr::get($mailSettings, 'mailer');
-
-        if ($mailer == 'smtp') {
-            $smtp = Arr::get($wpMailSettings, 'smtp', []);
-            $auth = $this->maybeFromWPMailDefined('smtp', 'auth', Arr::get($smtp, 'auth')) == 1 ? 'yes' : 'no';
-
-            $userName = $this->maybeFromWPMailDefined('smtp', 'user', Arr::get($smtp, 'user'));
-            $password = $this->maybeFromWPMailDefined('smtp', 'pass', '');
-
-            if ($auth == 'yes') {
-                if (!$password) {
-                    $password = $this->wpMailPassDecode(Arr::get($smtp, 'pass'));
-                }
-            }
-
-            $localSettings = [
-                'host'       => $this->maybeFromWPMailDefined('smtp', 'host', Arr::get($smtp, 'host')),
-                'port'       => $this->maybeFromWPMailDefined('smtp', 'port', Arr::get($smtp, 'port')),
-                'auth'       => $auth,
-                'username'   => $userName,
-                'password'   => $password,
-                'auto_tls'   => $this->maybeFromWPMailDefined('smtp', 'auto_tls', Arr::get($smtp, 'auto_tls')) == 1 ? 'yes' : 'no',
-                'encryption' => $this->maybeFromWPMailDefined('smtp', 'encryption', Arr::get($smtp, 'encryption', 'none')),
-                'key_store'  => 'db',
-                'provider'   => 'smtp'
-            ];
-
-            $commonSettings = wp_parse_args($commonSettings, $localSettings);
-        } else if ($mailer == 'mailgun') {
-            $mailgun = Arr::get($wpMailSettings, 'mailgun', []);
-            $localSettings = [
-                'api_key'     => $this->maybeFromWPMailDefined('mailgun', 'api_key', Arr::get($mailgun, 'api_key')),
-                'domain_name' => $this->maybeFromWPMailDefined('mailgun', 'domain', Arr::get($mailgun, 'domain')),
-                'key_store'   => 'db',
-                'region'      => strtolower($this->maybeFromWPMailDefined('mailgun', 'region', Arr::get($mailgun, 'region'))),
-                'provider'    => 'mailgun'
-            ];
-            $commonSettings = wp_parse_args($commonSettings, $localSettings);
-            unset($commonSettings['force_from_email']);
-        } else if ($mailer == 'sendinblue' || $mailer == 'sendgrid' || $mailer == 'pepipostapi' || $mailer == 'smtp2go') {
-            $local = Arr::get($wpMailSettings, $mailer, []);
-            $localSettings = [
-                'api_key'   => $this->maybeFromWPMailDefined($mailer, 'api_key', Arr::get($local, 'api_key')),
-                'key_store' => 'db',
-                'provider'  => ($mailer == 'pepipostapi') ? 'pepipost' : $mailer
-            ];
-            $commonSettings = wp_parse_args($commonSettings, $localSettings);
-            unset($commonSettings['force_from_email']);
-        } else if ($mailer == 'amazonses') {
-            $local = Arr::get($wpMailSettings, $mailer, []);
-            $localSettings = [
-                'access_key' => $this->maybeFromWPMailDefined($mailer, 'client_id', Arr::get($local, 'client_id')),
-                'secret_key' => $this->maybeFromWPMailDefined($mailer, 'client_secret', Arr::get($local, 'client_secret')),
-                'region'     => $this->maybeFromWPMailDefined($mailer, 'region', Arr::get($local, 'region')),
-                'key_store'  => 'db',
-                'provider'   => 'ses'
-            ];
-
-            $commonSettings = wp_parse_args($commonSettings, $localSettings);
-        } else if ($mailer == 'mail') {
-            $commonSettings['provider'] = 'default';
-        } else {
-            return false;
-        }
 
         return [
-            'title'       => __('Import data from your current plugin (WP Mail SMTP)', 'fluent-smtp'),
-            'subtitle'    => __('We have detected other SMTP plugin\'s settings available on your site. Click bellow to pre-populate the values', 'fluent-smtp'),
-            'settings'    => $commonSettings,
-            'button_text' => __('Import From WP Mail SMTP', 'fluent-smtp')
+            [
+                'reader'      => 'maybeWPMailSmtp',
+                'name'        => 'WP Mail SMTP',
+                'loaded'      => defined('WPMS_PLUGIN_VER'),
+                'option'      => 'wp_mail_smtp',
+                'constants'   => 'WPMS_',
+                'title'       => __('Import data from your current plugin (WP Mail SMTP)', 'fluent-smtp'),
+                'button_text' => __('Import From WP Mail SMTP', 'fluent-smtp')
+            ],
+            [
+                'reader'      => 'maybeWPMailSmtp',
+                'name'        => 'Easy WP SMTP',
+                'loaded'      => $easy && version_compare($easy, '2', '>='),
+                'option'      => 'easy_wp_smtp',
+                'constants'   => 'EASY_WP_SMTP_'
+            ] + $easyLabels,
+            [
+                'reader'      => 'maybeEasySmtp',
+                'name'        => 'Easy WP SMTP',
+                'option'      => 'swpsmtp_options',
+                'loaded'      => $easy && version_compare($easy, '2', '<')
+            ] + $easyLabels
         ];
     }
 
-    private function wpMailPassDecode($encrypted)
+    private function maybeWPMailSmtp($source)
     {
-        if (apply_filters('wp_mail_smtp_helpers_crypto_stop', false)) {
+        $stored = get_option($source['option']);
+        if (!$stored) {
+            return false;
+        }
+
+        $storedPassword = (string) Arr::get($stored, 'smtp.pass');
+
+        // Both plugins store form values with WordPress's slashes and remove them when reading.
+        $stored = wp_unslash($stored);
+
+        $commonSettings = [
+            'sender_name'      => $this->sourceValue($source, $stored, 'mail', 'from_name'),
+            'sender_email'     => $this->sourceValue($source, $stored, 'mail', 'from_email'),
+            'force_from_name'  => $this->sourceValue($source, $stored, 'mail', 'from_name_force') == 1 ? 'yes' : 'no',
+            'force_from_email' => $this->sourceValue($source, $stored, 'mail', 'from_email_force') == 1 ? 'yes' : 'no',
+            'return_path'      => $this->sourceValue($source, $stored, 'mail', 'return_path') == 1 ? 'yes' : 'no'
+        ];
+
+        $source['not_sending'] = (bool) $this->sourceValue($source, $stored, 'general', 'do_not_send');
+
+        // Let's try the SMTP First
+        $mailer = $this->sourceValue($source, $stored, 'mail', 'mailer');
+
+        if ($mailer == 'smtp') {
+            $auth = $this->sourceValue($source, $stored, 'smtp', 'auth') == 1 ? 'yes' : 'no';
+
+            $password = $this->fromConstant($source, 'smtp', 'pass');
+
+            if ($auth == 'yes' && !$password) {
+                $password = wp_unslash($this->wpMailPassDecode($storedPassword, $source));
+            }
+
+            return $this->offer($source, $commonSettings, 'smtp', [
+                'host'       => $this->sourceValue($source, $stored, 'smtp', 'host'),
+                'port'       => $this->sourceValue($source, $stored, 'smtp', 'port'),
+                'auth'       => $auth,
+                'username'   => $this->sourceValue($source, $stored, 'smtp', 'user'),
+                'password'   => (string) $password,
+                'auto_tls'   => $this->sourceValue($source, $stored, 'smtp', 'autotls') == 1 ? 'yes' : 'no',
+                'encryption' => $this->sourceValue($source, $stored, 'smtp', 'encryption', 'none')
+            ]);
+        }
+
+        if ($mailer == 'mailgun') {
+            return $this->offer($source, $commonSettings, 'mailgun', [
+                'api_key'     => $this->sourceValue($source, $stored, 'mailgun', 'api_key'),
+                'domain_name' => $this->sourceValue($source, $stored, 'mailgun', 'domain'),
+                'region'      => strtolower($this->sourceValue($source, $stored, 'mailgun', 'region') ?: 'US')
+            ]);
+        }
+
+        if ($mailer == 'sendinblue' || $mailer == 'sendgrid' || $mailer == 'pepipostapi' || $mailer == 'smtp2go') {
+            return $this->offer($source, $commonSettings, ($mailer == 'pepipostapi') ? 'pepipost' : $mailer, [
+                'api_key' => $this->sourceValue($source, $stored, $mailer, 'api_key')
+            ]);
+        }
+
+        if ($mailer == 'amazonses') {
+            return $this->offer($source, $commonSettings, 'ses', [
+                'access_key' => $this->sourceValue($source, $stored, 'amazonses', 'client_id'),
+                'secret_key' => $this->sourceValue($source, $stored, 'amazonses', 'client_secret'),
+                'region'     => $this->sourceValue($source, $stored, 'amazonses', 'region')
+            ]);
+        }
+
+        if ($mailer == 'mail') {
+            return $this->offer($source, $commonSettings, 'default');
+        }
+
+        return is_string($mailer) && $mailer !== '' ? ['unsupported' => $mailer] : false;
+    }
+
+    private function offer($source, $sender, $provider, $settings = [])
+    {
+        $settings = array_merge($settings, $provider == 'default' ? [] : ['key_store' => 'db'], ['provider' => $provider], $sender);
+
+        if (!in_array($provider, ['smtp', 'ses', 'default'], true)) {
+            unset($settings['force_from_email']);
+        }
+
+        $offer = [
+            'source'      => $source['option'],
+            'title'       => $source['title'],
+            'subtitle'    => __('We have detected other SMTP plugin\'s settings available on your site. Click bellow to pre-populate the values', 'fluent-smtp'),
+            'settings'    => $settings,
+            'button_text' => $source['button_text']
+        ];
+
+        // The plugin was set not to send: accepting the offer must not start sending.
+        if (!empty($source['not_sending'])) {
+            $offer['simulate'] = true;
+            /* translators: %s: plugin name */
+            $offer['warning'] = sprintf(__('%s is set not to send emails. Importing switches Email Simulation on: nothing is sent, test emails included, until you switch it off in Settings.', 'fluent-smtp'), $source['name']);
+        }
+
+        return $offer;
+    }
+
+    private function sourceValue($source, $stored, $group, $key, $default = null)
+    {
+        $constant = $this->fromConstant($source, $group, $key);
+
+        return $constant === null ? Arr::get($stored, $group . '.' . $key, $default) : $constant;
+    }
+
+    private function fromConstant($source, $group, $key)
+    {
+        $prefix = $source['constants'];
+
+        if (!defined($prefix . 'ON') || constant($prefix . 'ON') !== true || !isset(self::$constants[$group . '.' . $key])) {
+            return null;
+        }
+
+        list($suffix, $rule) = self::$constants[$group . '.' . $key];
+
+        if (!defined($prefix . $suffix)) {
+            return null;
+        }
+
+        $value = constant($prefix . $suffix);
+
+        if ($rule == 'defined') {
+            if ($key == 'encryption') {
+                return $value ? $value : 'none';
+            }
+
+            return (bool) $value;
+        }
+
+        if ($rule == 'true') {
+            return ($value === true || $value === 'true') ? true : null;
+        }
+
+        return $value ? $value : null;
+    }
+
+    private function wpMailPassDecode($encrypted, $source)
+    {
+        if (apply_filters($source['option'] . '_helpers_crypto_stop', false)) {
             return $encrypted;
         }
 
@@ -162,7 +307,7 @@ class Converter
         $nonce = mb_substr($decoded, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES, '8bit'); // phpcs:ignore
         $ciphertext = mb_substr($decoded, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES, null, '8bit'); // phpcs:ignore
 
-        $secret_key = $this->getWPMailSecretKey();
+        $secret_key = $this->getWPMailSecretKey($source);
 
         if (empty($secret_key)) {
             return $encrypted;
@@ -183,14 +328,14 @@ class Converter
         return $message;
     }
 
-    private function getWPMailSecretKey()
+    private function getWPMailSecretKey($source)
     {
-        if (defined('WPMS_CRYPTO_KEY')) {
-            return WPMS_CRYPTO_KEY;
+        if (defined($source['constants'] . 'CRYPTO_KEY')) {
+            return constant($source['constants'] . 'CRYPTO_KEY');
         }
 
-        $secret_key = get_option('wp_mail_smtp_mail_key');
-        $secret_key = apply_filters('wp_mail_smtp_helpers_crypto_get_secret_key', $secret_key);
+        $secret_key = get_option($source['option'] . '_mail_key');
+        $secret_key = apply_filters($source['option'] . '_helpers_crypto_get_secret_key', $secret_key);
 
         // If we already have the secret, send it back.
         if (false !== $secret_key) {
@@ -200,235 +345,46 @@ class Converter
         return $secret_key;
     }
 
-    private function maybeFromWPMailDefined($group, $key, $value)
-    {
-
-        if (!defined('WPMS_ON') || !WPMS_ON) {
-            return $value;
-        }
-
-        // Just to feel safe.
-        $group = sanitize_key($group);
-        $key = sanitize_key($key);
-        $return = false;
-
-        switch ($group) {
-            case 'mail':
-                switch ($key) {
-                    case 'from_name':
-                        if (defined('WPMS_MAIL_FROM_NAME') && WPMS_MAIL_FROM_NAME) {
-                            $value = WPMS_MAIL_FROM_NAME;
-                        }
-                        break;
-                    case 'from_email':
-                        if (defined('WPMS_MAIL_FROM') && WPMS_MAIL_FROM) {
-                            $value = WPMS_MAIL_FROM;
-                        }
-                        break;
-                    case 'mailer':
-                        if (defined('WPMS_MAILER') && WPMS_MAILER) {
-                            $value = WPMS_MAILER;
-                        }
-                        break;
-                    case 'return_path':
-                        if (defined('WPMS_SET_RETURN_PATH') && WPMS_SET_RETURN_PATH) {
-                            $value = WPMS_SET_RETURN_PATH;
-                        }
-                        break;
-                    case 'from_name_force':
-                        if (defined('WPMS_MAIL_FROM_NAME_FORCE') && WPMS_MAIL_FROM_NAME_FORCE) {
-                            $value = WPMS_MAIL_FROM_NAME_FORCE;
-                        }
-                        break;
-                    case 'from_email_force':
-                        if (defined('WPMS_MAIL_FROM_FORCE') && WPMS_MAIL_FROM_FORCE) {
-                            $value = WPMS_MAIL_FROM_FORCE;
-                        }
-                        break;
-                }
-
-                break;
-
-            case 'smtp':
-                switch ($key) {
-                    case 'host':
-                        if (defined('WPMS_SMTP_HOST') && WPMS_SMTP_HOST) {
-                            $value = WPMS_SMTP_HOST;
-                        }
-                        break;
-                    case 'port':
-                        if (defined('WPMS_SMTP_PORT') && WPMS_SMTP_PORT) {
-                            $value = WPMS_SMTP_PORT;
-                        }
-                        break;
-                    case 'encryption':
-                        if (defined('WPMS_SSL') && WPMS_SSL) {
-                            $value = WPMS_SSL;
-                        }
-                        break;
-                    case 'auth':
-                        if (defined('WPMS_SMTP_AUTH') && WPMS_SMTP_AUTH) {
-                            $value = WPMS_SMTP_AUTH;
-                        }
-                        break;
-                    case 'autotls':
-                        if (defined('WPMS_SMTP_AUTOTLS') && WPMS_SMTP_AUTOTLS) {
-                            $value = WPMS_SMTP_AUTOTLS;
-                        }
-                        break;
-                    case 'user':
-                        if (defined('WPMS_SMTP_USER') && WPMS_SMTP_USER) {
-                            $value = WPMS_SMTP_USER;
-                        }
-                        break;
-                    case 'pass':
-                        if (defined('WPMS_SMTP_PASS') && WPMS_SMTP_PASS) {
-                            $value = WPMS_SMTP_PASS;
-                        }
-                        break;
-                }
-
-                break;
-
-            case 'amazonses':
-                switch ($key) {
-                    case 'client_id':
-                        if (defined('WPMS_AMAZONSES_CLIENT_ID') && WPMS_AMAZONSES_CLIENT_ID) {
-                            $value = WPMS_AMAZONSES_CLIENT_ID;
-                        }
-                        break;
-                    case 'client_secret':
-                        if (defined('WPMS_AMAZONSES_CLIENT_SECRET') && WPMS_AMAZONSES_CLIENT_SECRET) {
-                            $value = WPMS_AMAZONSES_CLIENT_SECRET;
-                        }
-                        break;
-                    case 'region':
-                        if (defined('WPMS_AMAZONSES_REGION') && WPMS_AMAZONSES_REGION) {
-                            $value = WPMS_AMAZONSES_REGION;
-                        }
-                        break;
-                }
-
-                break;
-
-            case 'mailgun':
-                switch ($key) {
-                    case 'api_key':
-                        if (defined('WPMS_MAILGUN_API_KEY') && WPMS_MAILGUN_API_KEY) {
-                            $value = WPMS_MAILGUN_API_KEY;
-                        }
-                        break;
-                    case 'domain':
-                        if (defined('WPMS_MAILGUN_DOMAIN') && WPMS_MAILGUN_DOMAIN) {
-                            $value = WPMS_MAILGUN_DOMAIN;
-                        }
-                        break;
-                    case 'region':
-                        if (defined('WPMS_MAILGUN_REGION') && WPMS_MAILGUN_REGION) {
-                            $value = WPMS_MAILGUN_REGION;
-                        }
-                        break;
-                }
-
-                break;
-
-            case 'sendgrid':
-                switch ($key) {
-                    case 'api_key':
-                        if (defined('WPMS_SENDGRID_API_KEY') && WPMS_SENDGRID_API_KEY) {
-                            $value = WPMS_SENDGRID_API_KEY;
-                        }
-                        break;
-                    case 'domain':
-                        if (defined('WPMS_SENDGRID_DOMAIN') && WPMS_SENDGRID_DOMAIN) {
-                            $value = WPMS_SENDGRID_DOMAIN;
-                        }
-                        break;
-                }
-
-                break;
-
-            case 'sendinblue':
-                switch ($key) {
-                    case 'api_key':
-                        if (defined('WPMS_SENDINBLUE_API_KEY') && WPMS_SENDINBLUE_API_KEY) {
-                            $value = WPMS_SENDINBLUE_API_KEY;
-                        }
-                        break;
-                    case 'domain':
-                        if (defined('WPMS_SENDINBLUE_DOMAIN') && WPMS_SENDINBLUE_DOMAIN) {
-                            $value = WPMS_SENDINBLUE_DOMAIN;
-                        }
-                        break;
-                }
-                break;
-
-            case 'pepipostapi':
-                switch ($key) {
-                    case 'api_key':
-                        if (defined('WPMS_PEPIPOST_API_KEY') && WPMS_PEPIPOST_API_KEY) {
-                            $value = WPMS_PEPIPOST_API_KEY;
-                        }
-                        break;
-                }
-                break;
-
-            case 'elasticmail':
-                switch ($key) {
-                    case 'api_key':
-                        if (defined('FLUENTMAIL_ELASTICMAIL_API_KEY') && FLUENTMAIL_ELASTICMAIL_API_KEY) {
-                            $value = FLUENTMAIL_ELASTICMAIL_API_KEY;
-                        }
-                        break;
-                }
-
-                break;
-        }
-
-        return $value;
-    }
-
     /*
      * For EasySMTP
      */
-    private function maybeEasySmtp()
+    private function maybeEasySmtp($source)
     {
+        // Version 2 keeps version 1's option after upgrading from it, with settings it no longer uses.
+        if (get_option('easy_wp_smtp') && !$source['loaded']) {
+            return false;
+        }
+
         $settings = get_option('swpsmtp_options');
 
         if (!$settings || !is_array($settings)) {
             return false;
         }
 
-        $auth = 'no';
-        if (Arr::get($settings, 'smtp_settings.autentication')) {
-            $auth = 'yes';
+        // Version 1 stores placeholder settings on activation and sends through them only once both of these are set.
+        if (empty($settings['from_email_field']) || empty($settings['from_name_field'])) {
+            return false;
         }
 
-        $commonSettings = [
+        $auth = Arr::get($settings, 'smtp_settings.autentication') === 'yes' ? 'yes' : 'no';
+
+        $sender = [
             'sender_name'      => Arr::get($settings, 'from_name_field'),
             'sender_email'     => Arr::get($settings, 'from_email_field'),
             'force_from_name'  => Arr::get($settings, 'force_from_name_replace') == 1 ? 'yes' : 'no',
             'force_from_email' => 'yes',
-            'return_path'      => 'yes',
-            'host'             => Arr::get($settings, 'smtp_settings.host'),
-            'port'             => Arr::get($settings, 'smtp_settings.port'),
-            'auth'             => $auth,
-            'username'         => Arr::get($settings, 'smtp_settings.username'),
-            'password'         => $this->decryptEasySMTPPass(Arr::get($settings, 'smtp_settings.password')),
-            'auto_tls'         => Arr::get($settings, 'smtp_settings.password') == 1 ? 'yes' : 'no',
-            'encryption'       => Arr::get($settings, 'smtp_settings.type_encryption'),
-            'key_store'        => 'db',
-            'provider'         => 'smtp'
+            'return_path'      => 'yes'
         ];
 
-        return [
-            'title'       => __('Import data from your current plugin (Easy WP SMTP)', 'fluent-smtp'),
-            'subtitle'    => __('We have detected other SMTP plugin\'s settings available on your site. Click bellow to pre-populate the values', 'fluent-smtp'),
-            'driver'      => 'smtp',
-            'settings'    => $commonSettings,
-            'button_text' => __('Import From Easy WP SMTP', 'fluent-smtp')
-        ];
-
+        return $this->offer($source, $sender, 'smtp', [
+            'host'       => Arr::get($settings, 'smtp_settings.host'),
+            'port'       => Arr::get($settings, 'smtp_settings.port'),
+            'auth'       => $auth,
+            'username'   => Arr::get($settings, 'smtp_settings.username'),
+            'password'   => $this->decryptEasySMTPPass(Arr::get($settings, 'smtp_settings.password')),
+            'auto_tls'   => 'no',
+            'encryption' => Arr::get($settings, 'smtp_settings.type_encryption')
+        ]);
     }
 
     private function decryptEasySMTPPass($temp_password)
