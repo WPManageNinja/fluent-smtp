@@ -76,9 +76,19 @@ class Converter
         $real = false;
         $first = false;
         $notes = [];
+        $silent = [];
+        $silentRunning = false;
 
         foreach ($this->sources() as $source) {
             $answer = $this->{$source['reader']}($source);
+
+            if (!empty($source['not_sending'])) {
+                $silent[$source['option']] = $source['name'];
+
+                if ($source['loaded']) {
+                    $silentRunning = $silentRunning ?: $source['name'];
+                }
+            }
 
             if (isset($answer['settings'])) {
                 $first = $first ?: $answer;
@@ -99,6 +109,17 @@ class Converter
 
         // A running plugin's mailer first, then one left behind, then PHP mail.
         $offer = $offer ?: ($real ?: $first);
+
+        // Accepting the offer must not start sending on a site that is set not to send, whichever plugin's settings are offered.
+        if ($offer) {
+            $name = isset($silent[$offer['source']]) ? $silent[$offer['source']] : $silentRunning;
+
+            if ($name) {
+                $offer['simulate'] = true;
+                /* translators: %s: plugin name */
+                $offer['warning'] = sprintf(__('%s is set not to send emails. Importing switches Email Simulation on: nothing is sent, test emails included, until you switch it off in Settings.', 'fluent-smtp'), $name);
+            }
+        }
 
         if ($notes) {
             $offer = ($offer ?: []) + ['notes' => $notes];
@@ -144,9 +165,14 @@ class Converter
         ];
     }
 
-    private function maybeWPMailSmtp($source)
+    // By reference: the caller needs `not_sending` even when there is nothing to offer.
+    private function maybeWPMailSmtp(&$source)
     {
         $stored = get_option($source['option']);
+
+        // Before the return below: the wp-config constants count without a stored option.
+        $source['not_sending'] = (bool) $this->sourceValue($source, $stored, 'general', 'do_not_send');
+
         if (!$stored) {
             return false;
         }
@@ -163,8 +189,6 @@ class Converter
             'force_from_email' => $this->sourceValue($source, $stored, 'mail', 'from_email_force') == 1 ? 'yes' : 'no',
             'return_path'      => $this->sourceValue($source, $stored, 'mail', 'return_path') == 1 ? 'yes' : 'no'
         ];
-
-        $source['not_sending'] = (bool) $this->sourceValue($source, $stored, 'general', 'do_not_send');
 
         // Let's try the SMTP First
         $mailer = $this->sourceValue($source, $stored, 'mail', 'mailer');
@@ -226,22 +250,13 @@ class Converter
             unset($settings['force_from_email']);
         }
 
-        $offer = [
+        return [
             'source'      => $source['option'],
             'title'       => $source['title'],
             'subtitle'    => __('We have detected other SMTP plugin\'s settings available on your site. Click bellow to pre-populate the values', 'fluent-smtp'),
             'settings'    => $settings,
             'button_text' => $source['button_text']
         ];
-
-        // The plugin was set not to send: accepting the offer must not start sending.
-        if (!empty($source['not_sending'])) {
-            $offer['simulate'] = true;
-            /* translators: %s: plugin name */
-            $offer['warning'] = sprintf(__('%s is set not to send emails. Importing switches Email Simulation on: nothing is sent, test emails included, until you switch it off in Settings.', 'fluent-smtp'), $source['name']);
-        }
-
-        return $offer;
     }
 
     private function sourceValue($source, $stored, $group, $key, $default = null)
