@@ -331,9 +331,9 @@ FluentSMTP checks every connection once a day. If one starts failing, from an ex
 
 = Can FluentSMTP try again when an email fails? =
 
-Yes. Turn on "Retry Failed Emails" in the General Settings. FluentSMTP then tries again after 2 minutes, 15 minutes and 1 hour, through the same connection first and then through your fallback connection. Failure alerts wait for the first retry. Retries run on WP-Cron, so on a site with very few visits they can start later.
+Yes. Turn on "Retry Failed Emails" in the General Settings. FluentSMTP then tries once more after 5 minutes, through the same connection first and then through your fallback connection. The failure alert waits for this retry. Retries run on WP-Cron, so on a site with very few visits they can start later.
 
-An email is not tried again when the service may have accepted it, when the server refused it for good, or when one of its attachments was changed or is no longer on the server. When you retry an email by hand, its automatic retries end. FluentCRM campaign emails are not included, because FluentCRM can resend them itself. Developers can change this with the <code>fluentsmtp_auto_retry_delays</code> and <code>fluentsmtp_should_auto_retry</code> filters.
+An email is not tried again when the service may have accepted it, when the server refused it for good, or when one of its attachments was changed or is no longer on the server. When you retry an email by hand, its automatic retry is cancelled. FluentCRM campaign emails are not included, because FluentCRM can resend them itself. Developers can change this with the <code>fluentsmtp_auto_retry_delays</code> and <code>fluentsmtp_should_auto_retry</code> filters.
 
 = Why do I have to enter my SMTP password or API key again and again? =
 
@@ -377,7 +377,7 @@ We use Patchstack to manage security reports. <a href="https://patchstack.com/da
 == Changelog ==
 
 = 2.6.0 (Date: Dec 23, 2026) =
-- Added automatic retry of failed emails. It is off by default; turn it on in the General Settings
+- Added an automatic retry of failed emails after 5 minutes. It is off by default; turn it on in the General Settings
 - Added alerts to Microsoft Teams, to any webhook with your own JSON, and to Slack with your own webhook URL
 - Added hints on what to check when an SMTP email fails, and a notice when a test email went out from another sender
 - Changed: on a multisite network, only super admins can open FluentSMTP by default. The FAQ has the filter that lets site administrators in again

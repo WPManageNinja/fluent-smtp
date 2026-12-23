@@ -142,6 +142,19 @@ return function () {
         return $times;
     };
 
+    /** $with, on a site whose filter asks for these tries. */
+    $withDelays = function (array $delays, $callback) use ($with) {
+        $filter = function () use ($delays) {
+            return $delays;
+        };
+        add_filter('fluentsmtp_auto_retry_delays', $filter);
+        try {
+            $with($callback);
+        } finally {
+            remove_filter('fluentsmtp_auto_retry_delays', $filter);
+        }
+    };
+
     FsmtpTest::case('a failed email is not queued while the setting is off', function () use ($with, $insert, $retrier, $row, $planned) {
         $with(function ($table, &$options) use ($insert, $retrier, $row, $planned) {
             $id = $insert($table);
@@ -151,17 +164,17 @@ return function () {
         }, ['auto_retry' => 'no']);
     });
 
-    FsmtpTest::case('a failed email waits two minutes, and one cron event serves them all', function () use ($with, $insert, $retrier, $row, $near, $planned) {
+    FsmtpTest::case('a failed email waits five minutes, and one cron event serves them all', function () use ($with, $insert, $retrier, $row, $near, $planned) {
         $with(function ($table, &$options) use ($insert, $retrier, $row, $near, $planned) {
             $first = $insert($table);
             FsmtpTest::assertSame(true, $retrier()->queue($first), 'queued');
             FsmtpTest::assertSame(true, $retrier()->queue($insert($table)), 'second email queued');
             FsmtpTest::assertSame(false, $retrier()->queue($first), 'an email that waits was queued again');
 
-            $near(time() + 120, $row($first)['extra']['retry_at'], 'due');
+            $near(time() + 300, $row($first)['extra']['retry_at'], 'due');
             $times = $planned($options);
             FsmtpTest::assertSame(1, count($times), 'number of cron events');
-            $near(time() + 120, $times[0], 'planned run');
+            $near(time() + 300, $times[0], 'planned run');
 
             $list = (new Logger())->get(['page' => 1, 'per_page' => 10]);
             $shown = array_values(array_filter($list['data'], function ($email) use ($first) {
@@ -177,7 +190,7 @@ return function () {
             $retrier()->queue($insert($table));
             $times = $planned($options);
             FsmtpTest::assertSame(1, count($times), 'number of cron events');
-            $near(time() + 120, $times[0], 'planned run');
+            $near(time() + 300, $times[0], 'planned run');
         });
     });
 
@@ -213,8 +226,21 @@ return function () {
         });
     });
 
-    FsmtpTest::case('three tries are made at growing gaps, with one alert after the first', function () use ($with, $insert, $retrier, $row, $makeDue, $near, $planned) {
-        $with(function ($table, &$options) use ($insert, $retrier, $row, $makeDue, $near, $planned) {
+    FsmtpTest::case('one try is made, and its failure gives the alert', function () use ($with, $insert, $retrier, $row, $makeDue) {
+        $with(function ($table) use ($insert, $retrier, $row, $makeDue) {
+            $service = $retrier();
+            $service->queue($id = $insert($table));
+            $makeDue($id);
+            $service->run();
+            $service->run();
+            FsmtpTest::assertSame([$id], $service->sent, 'tries');
+            FsmtpTest::assertSame(false, isset($row($id)['extra']['retry_at']), 'the row still waits');
+            FsmtpTest::assertSame(['The automatic retry failed too. suite: refused again'], $service->alerts, 'alerts');
+        });
+    });
+
+    FsmtpTest::case('a filter can ask for three tries at growing gaps, with one alert after the first', function () use ($withDelays, $insert, $retrier, $row, $makeDue, $near, $planned) {
+        $withDelays([120, 900, 3600], function ($table, &$options) use ($insert, $retrier, $row, $makeDue, $near, $planned) {
             $id = $insert($table);
             $service = $retrier();
             $service->queue($id);
@@ -380,8 +406,8 @@ return function () {
         }
     });
 
-    FsmtpTest::case('an alert that did not go out is sent after the next failure', function () use ($with, $insert, $retrier, $makeDue) {
-        $with(function ($table) use ($insert, $retrier, $makeDue) {
+    FsmtpTest::case('an alert that did not go out is sent after the next failure', function () use ($withDelays, $insert, $retrier, $makeDue) {
+        $withDelays([120, 900, 3600], function ($table) use ($insert, $retrier, $makeDue) {
             $service = $retrier();
             $service->queue($id = $insert($table));
             $service->alertsGoOut = false;

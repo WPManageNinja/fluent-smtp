@@ -32,9 +32,10 @@ class AutoRetry
     const EVENT = 'fluentsmtp_retry_failed_emails';
 
     /**
-     * Seconds after the failure, then after each failed try. As many tries as entries.
+     * Seconds after the failure, then after each failed try. As many tries as entries:
+     * one by default, and the fluentsmtp_auto_retry_delays filter can add more.
      */
-    const DELAYS = [2 * MINUTE_IN_SECONDS, 15 * MINUTE_IN_SECONDS, HOUR_IN_SECONDS];
+    const DELAYS = [5 * MINUTE_IN_SECONDS];
 
     /**
      * An email older than this is not sent any more, for example when cron did not run for days.
