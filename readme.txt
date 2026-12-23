@@ -3,7 +3,7 @@ Contributors: techjewel, wpmanageninja, heera, adreastrian
 Tags: smtp, wp mail smtp, amazon ses, sendgrid, mailgun
 Requires at least: 6.5
 Tested up to: 7.2
-Stable tag: 2.5.0
+Stable tag: 2.6.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
@@ -331,9 +331,9 @@ FluentSMTP checks every connection once a day. If one starts failing, from an ex
 
 = Can FluentSMTP try again when an email fails? =
 
-Yes. Turn on "Retry Failed Emails" in the General Settings. FluentSMTP then tries again after 2 minutes, 15 minutes and 1 hour, through the same connection first and then through your fallback connection. Failure alerts wait for the first retry. Retries run on WP-Cron, so on a site with very few visits they can start later.
+Yes. Turn on "Retry Failed Emails" in the General Settings. FluentSMTP then tries once more after 5 minutes, through the same connection first and then through your fallback connection. When one email goes out again, the other waiting emails of the same sender follow at once. The failure alert waits for this retry. Retries run on WP-Cron, so on a site with very few visits they can start later.
 
-An email is not tried again when the service may have accepted it, when the server refused it for good, or when one of its attachments was changed or is no longer on the server. When you retry an email by hand, its automatic retries end. FluentCRM campaign emails are not included, because FluentCRM can resend them itself. Developers can change this with the <code>fluentsmtp_auto_retry_delays</code> and <code>fluentsmtp_should_auto_retry</code> filters.
+An email is not tried again when the service may have accepted it, when the server refused it for good, or when one of its attachments was changed or is no longer on the server. When you retry an email by hand, its automatic retry is cancelled. FluentCRM campaign emails are not included, because FluentCRM can resend them itself. Developers can change this with the <code>fluentsmtp_auto_retry_delays</code> and <code>fluentsmtp_should_auto_retry</code> filters.
 
 = Why do I have to enter my SMTP password or API key again and again? =
 
@@ -375,6 +375,15 @@ We use Patchstack to manage security reports. <a href="https://patchstack.com/da
 6. Email details: preview the message and check how it was delivered
 
 == Changelog ==
+
+= 2.6.0 (Date: Dec 23, 2026) =
+- Added an automatic retry of failed emails after 5 minutes. It is off by default; turn it on in the General Settings
+- Added alerts to Microsoft Teams, to any public https webhook with your own JSON, and to Slack with your own webhook URL
+- Added hints on what to check when an SMTP email fails, and a notice when a test email went out from another sender
+- Changed: on a multisite network, only super admins can open FluentSMTP by default. The FAQ has the filter that lets site administrators in again
+- Changed: by default, SMTP gives up after 15 seconds without a connection or 45 seconds without a greeting. Discord webhooks need a public https URL
+- Improved security: the SMTP2GO API key is now encrypted in the database
+- Fixed saved passwords getting lost when the security keys in wp-config.php change, alert channels turning themselves on again, the wrong account at the Microsoft sign-in, and other minor issues
 
 = 2.5.0 (Date: Dec 07, 2026) =
 - Redesigned the connection form, with a sidebar of setup steps for every email service
@@ -607,6 +616,9 @@ We use Patchstack to manage security reports. <a href="https://patchstack.com/da
 * Let's Make Email Sending Easier!
 
 == Upgrade Notice ==
+
+= 2.6.0 =
+On a multisite network, only super admins can open FluentSMTP by default now. The FAQ shows how to let site administrators in again. Your connections, settings and email logs are kept as they are.
 
 = 2.4.0 =
 FluentSMTP 2.4.0 has a redesigned admin and requires WordPress 6.5 or newer. Your connections, settings and email logs are kept as they are.

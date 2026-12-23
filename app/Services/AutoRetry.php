@@ -26,15 +26,20 @@ use FluentMail\Includes\Support\Arr;
  *
  * One cron event serves every waiting row. One event for each email would fill
  * the cron option, which every page load reads, whenever a service is down.
+ *
+ * The first due email shows whether the service works again. When it goes out,
+ * the others from its sender go out in the same run. When it fails, they keep
+ * their own time, so a service that is still down does not use up their try.
  */
 class AutoRetry
 {
     const EVENT = 'fluentsmtp_retry_failed_emails';
 
     /**
-     * Seconds after the failure, then after each failed try. As many tries as entries.
+     * Seconds after the failure, then after each failed try. As many tries as entries:
+     * one by default, and the fluentsmtp_auto_retry_delays filter can add more.
      */
-    const DELAYS = [2 * MINUTE_IN_SECONDS, 15 * MINUTE_IN_SECONDS, HOUR_IN_SECONDS];
+    const DELAYS = [5 * MINUTE_IN_SECONDS];
 
     /**
      * An email older than this is not sent any more, for example when cron did not run for days.
@@ -81,6 +86,13 @@ class AutoRetry
      * @var bool|null
      */
     protected $serviceFailed = null;
+
+    /**
+     * Sender addresses whose last try in this run went out.
+     *
+     * @var array<string, bool>
+     */
+    protected $working = [];
 
     public function __construct()
     {
@@ -178,7 +190,7 @@ class AutoRetry
     }
 
     /**
-     * Cron: make every try that is due, and plan the next run.
+     * Cron: make every try that is due, then those whose sender works again, and plan the next run.
      *
      * @param bool $isDaily The daily task also runs this, in case the event was lost. It moves FROM_OPTION up.
      * @return void
@@ -206,6 +218,7 @@ class AutoRetry
         // An email that is failing at this moment is not in the queue yet. After an hour it is, or never will be.
         $settledId = $isDaily ? $this->logger->newestIdBefore(time() - HOUR_IN_SECONDS) : 0;
         $lastId = $from - 1;
+        $this->working = [];
 
         while ($waiting = $this->logger->waitingForRetry($lastId)) {
             foreach ($waiting as $id => $dueAt) {
@@ -216,7 +229,7 @@ class AutoRetry
                     return;
                 }
 
-                if ($dueAt <= time()) {
+                if ($dueAt <= time() || $this->working) {
                     if ($failuresInRow >= self::PAUSE_AFTER_FAILURES) {
                         $this->arm(time() + 5 * MINUTE_IN_SECONDS);
                         return;
@@ -266,7 +279,7 @@ class AutoRetry
     }
 
     /**
-     * Make the due try of one email.
+     * Try one email, if it is due or its sender works again.
      *
      * @param int $id
      * @return int When its next try is due, 0 when there is none.
@@ -280,12 +293,14 @@ class AutoRetry
             return 0;
         }
 
-        // Taken by another run.
-        if ($row['extra']['retry_at'] > time()) {
+        $state = (array) Arr::get($row, 'extra.auto_retry', []);
+        $sender = strtolower($this->addressIn($this->firstFrom($row)));
+
+        // Taken by another run, or not due yet.
+        if ($row['extra']['retry_at'] > time() && (!empty($state['running']) || empty($this->working[$sender]))) {
             return (int) $row['extra']['retry_at'];
         }
 
-        $state = (array) Arr::get($row, 'extra.auto_retry', []);
         $delays = self::delays();
         $tries = (int) Arr::get($state, 'tries', 0);
 
@@ -317,6 +332,14 @@ class AutoRetry
 
         $result = $this->send($row);
         $this->serviceFailed = !$result['sent'] && $result['no_retry'] !== BaseHandler::REFUSED;
+
+        // An email that was refused for good says nothing about the others.
+        if ($result['sent']) {
+            $this->working[$sender] = true;
+        } elseif ($this->serviceFailed) {
+            unset($this->working[$sender]);
+        }
+
         unset($state['running']);
 
         if ($result['sent']) {
@@ -379,8 +402,7 @@ class AutoRetry
      */
     protected function send($row)
     {
-        // After a failed fallback, the row holds the fallback connection's sender.
-        $from = Arr::get($row, 'extra.first_from') ?: $row['from'];
+        $from = $this->firstFrom($row);
         $senders = array_values(array_filter([$from, $this->fallbackSender($from)]));
         $result = ['sent' => false, 'via_fallback' => false, 'no_retry' => '', 'error' => ''];
 
@@ -494,7 +516,7 @@ class AutoRetry
      */
     protected function alert($row, $message, $viaFallback = false)
     {
-        $handler = $this->handlerFor(Arr::get($row, 'extra.first_from') ?: $row['from']);
+        $handler = $this->handlerFor($this->firstFrom($row));
 
         if (!$handler) {
             return false;
@@ -519,7 +541,20 @@ class AutoRetry
      */
     protected function handlerFor($from)
     {
-        return fluentMailGetProvider(preg_match('/<([^<>]+)>\s*$/', $from, $match) ? $match[1] : trim($from));
+        return fluentMailGetProvider($this->addressIn($from));
+    }
+
+    protected function addressIn($from)
+    {
+        return preg_match('/<([^<>]+)>\s*$/', $from, $match) ? $match[1] : trim($from);
+    }
+
+    /**
+     * The sender the email had at first. After a failed fallback, the row holds the fallback connection's sender.
+     */
+    protected function firstFrom($row)
+    {
+        return Arr::get($row, 'extra.first_from') ?: $row['from'];
     }
 
     /**
