@@ -376,6 +376,16 @@ We use Patchstack to manage security reports. <a href="https://patchstack.com/da
 
 == Changelog ==
 
+= 2.6.1 (Date: TBD) =
+- Fixed the admin showing English dates, month names and date-picker panels on sites running in another language. The dashboard, email log, log details and sending chart now follow the language the admin is reading the site in
+- Fixed Element Plus controls showing English text, including the email log's pagination totals and the date range picker's weekday and month names
+- Fixed the Telegram activation command being sent to translators. It has to stay the literal text the bot understands
+- Improved the Gmail and email simulation instructions so translators get whole sentences with placeholders instead of fragments to reorder by hand
+- Improved the "This site already has FluentSMTP installed" notice and the test email footer, which were assembled from sentence fragments around their links
+- Fixed the same "failed" status being stored and translated under two spellings, and "learn why it's free" being translatable under two
+- Fixed the dashboard sending chart's month labels staying English when a monthly range was selected, and the resend history times not following the site's language
+- Note for developers: a monthly sending-stats bucket is now keyed "2026-09" instead of "Sep 2026"
+
 = 2.6.0 (Date: Dec 23, 2026) =
 - Added an automatic retry of failed emails after 5 minutes. It is off by default; turn it on in the General Settings
 - Added alerts to Microsoft Teams, to any public https webhook with your own JSON, and to Slack with your own webhook URL
