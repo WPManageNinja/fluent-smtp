@@ -801,8 +801,22 @@ class Logger extends Model
             $headers[] = $header['key'] . ': ' . $header['value'];
         }
 
+        /*
+         * The logged From is the raw name followed by <address>. Quote and escape
+         * the name so wp_mail() restores it exactly, quotes and commas included.
+         * $from itself stays raw: it is written back to the log below.
+         */
+        $fromHeader = (string) ($from ?: $email['from']);
+        $bracket = strrpos($fromHeader, '<');
+        if ($bracket !== false && $bracket > 0) {
+            $fromName = trim(substr($fromHeader, 0, $bracket));
+            if ($fromName !== '') {
+                $fromHeader = '"' . addcslashes($fromName, '"\\') . '" ' . substr($fromHeader, $bracket);
+            }
+        }
+
         $headers = array_merge($headers, [
-            'From: ' . ($from ?: $email['from'])
+            'From: ' . $fromHeader
         ]);
 
         if ($hasCustomRecipients) {

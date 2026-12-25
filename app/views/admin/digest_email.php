@@ -116,7 +116,7 @@
                                             </tr>
                                             <?php foreach ($sent['subject_items'] as $index => $item): ?>
                                                 <tr <?php if($index % 2 == 1) { echo 'style="background-color: #f9f9f9;"'; }?>>
-                                                    <td style="padding: 8px 10px;"><?php echo wp_kses_post($item['subject']); ?></td>
+                                                    <td style="padding: 8px 10px;"><?php echo esc_html($item['subject']); ?></td>
                                                     <td style="padding: 8px 10px;"
                                                         align="center"><?php echo esc_html(number_format_i18n($item['emails_sent'])); ?></td>
                                                 </tr>
@@ -166,7 +166,7 @@
                                             </tr>
                                             <?php foreach ($fail['subject_items'] as $index => $item): ?>
                                                 <tr <?php if($index % 2 == 1) { echo 'style="background-color: #f9f9f9;"'; }?>>
-                                                    <td style="padding: 8px 10px;"><?php echo wp_kses_post($item['subject']); ?></td>
+                                                    <td style="padding: 8px 10px;"><?php echo esc_html($item['subject']); ?></td>
                                                     <td style="padding: 8px 10px;"
                                                         align="center"><?php echo esc_html(number_format_i18n($item['emails_sent'])); ?></td>
                                                 </tr>
