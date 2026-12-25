@@ -169,6 +169,7 @@ class API
     private function postSendMail($body, $contentType, $accessToken)
     {
         $response = wp_remote_request('https://graph.microsoft.com/v1.0/me/sendMail', [
+            'timeout' => max(30, (int)ini_get('max_execution_time')),
             'method'  => 'POST',
             'headers' => [
                 'Authorization' => 'Bearer ' . $accessToken,
