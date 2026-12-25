@@ -25,6 +25,11 @@ class Handler extends BaseHandler
         'wav', 'aif', 'aifc', 'aiff', 'mp4', 'mov', 'avi', 'mkv', 'mpeg', 'mpg', 'wmv'
     ];
 
+    /**
+     * Attachment key => ['cid' => string, 'name' => string], set for each send.
+     */
+    protected $inlineNames = [];
+
     public function send()
     {
         if ($this->preSend()) {
@@ -59,12 +64,28 @@ class Handler extends BaseHandler
 
         $body = array_merge($body, $recipients);
 
+        // Brevo takes headers as a name => value object; replyTo above carries Reply-To.
+        $headers = [];
+        foreach ($this->getCustomHeaderList() as $header) {
+            if (strtolower($header['key']) !== 'reply-to') {
+                $headers[$header['key']] = $header['value'];
+            }
+        }
+        if ($headers) {
+            $body['headers'] = (object) $headers;
+        }
+
         if (!empty($this->getParam('attachments'))) {
+            $this->inlineNames = isset($body['htmlContent']) ? $this->inlineNames($body['htmlContent']) : [];
             $body['attachment'] = $this->getAttachments();
+
+            if ($this->inlineNames) {
+                $body['htmlContent'] = self::pointHtmlAtInlineNames($body['htmlContent'], $this->inlineNames, array_column($body['attachment'], 'name'));
+            }
         }
 
         $params = [
-            'body'    => json_encode($body),
+            'body'    => wp_json_encode($body),
             'headers' => $this->getRequestHeaders()
         ];
 
@@ -163,27 +184,77 @@ class Handler extends BaseHandler
         return $this->getParam('message');
     }
 
+    /**
+     * File names for the inline images this HTML shows.
+     *
+     * Brevo documents no inline images and its staff say they are unsupported,
+     * but it embeds an attachment when the HTML's cid equals its whole file
+     * name (seen in live sends). It refuses a name without an allowed extension,
+     * so most cids cannot be the name: the image gets a generated one, and
+     * pointHtmlAtInlineNames() edits the request's HTML to match.
+     *
+     * @param string $html
+     * @return array Attachment key => ['cid' => string, 'name' => string].
+     */
+    protected function inlineNames($html)
+    {
+        $attachments = $this->getParam('attachments');
+        $allowed = $this->allowedAttachmentExts;
+
+        $keep = function ($cid, $attachment, $name, $plainSrc) use ($allowed) {
+            $extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+
+            if ($extension !== '' && $cid === $name && $plainSrc) {
+                return true;
+            }
+
+            if ($extension === '') {
+                $extension = ltrim(self::extensionForType(self::attachmentType($attachment)), '.');
+            }
+
+            return !in_array($extension, $allowed, true);
+        };
+
+        return self::inlineImageNames($attachments, $html, $keep, array_map(function ($attachment) {
+            return self::attachmentName($attachment);
+        }, $attachments));
+    }
+
     protected function getAttachments()
     {
         $files = [];
 
-        foreach ($this->getParam('attachments') as $attachment) {
-            try {
-                // Use secure file reading with path traversal protection
-                $file = $this->secureFileRead($attachment[0]);
-                $ext = pathinfo($attachment[0], PATHINFO_EXTENSION);
+        foreach ($this->getParam('attachments') as $key => $attachment) {
+            $name = isset($this->inlineNames[$key]) ? $this->inlineNames[$key]['name'] : self::attachmentName($attachment);
 
-                if (in_array($ext, $this->allowedAttachmentExts, true)) {
-                    $files[] = [
-                        'name'    => $this->getAttachmentName($attachment),
-                        'content' => base64_encode($file)
-                    ];
-                }
+            // The allow-list is applied to the delivered name, the only file name
+            // Brevo receives; an in-memory attachment has no path. A file on disk
+            // also passes on its path's extension, as before, so a name such as
+            // "Rechnung Nr. 2024-001" for /uploads/r.pdf is still sent.
+            $allowed = in_array(strtolower(pathinfo($name, PATHINFO_EXTENSION)), $this->allowedAttachmentExts, true);
+            if (!$allowed && empty($attachment[5])) {
+                $allowed = in_array(strtolower(pathinfo((string) $attachment[0], PATHINFO_EXTENSION)), $this->allowedAttachmentExts, true);
+            }
+
+            if (!$allowed) {
+                fluentMailDebugLog(sprintf(
+                    'SendInBlue: Skipped attachment %s - Brevo does not accept this file type',
+                    $name
+                ));
+                continue;
+            }
+
+            try {
+                $file = self::attachmentContent($attachment);
             } catch (\Exception $e) {
-                // Log error and skip this attachment
                 $this->logAttachmentFailure('SendInBlue', $e);
                 continue;
             }
+
+            $files[] = [
+                'name'    => $name,
+                'content' => base64_encode($file)
+            ];
         }
 
         return $files;

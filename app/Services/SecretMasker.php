@@ -2,6 +2,8 @@
 
 namespace FluentMail\App\Services;
 
+use FluentMail\Includes\Support\Arr;
+
 /**
  * The contract between the server and the admin app about stored credentials.
  *
@@ -87,7 +89,8 @@ class SecretMasker
      *
      * Nothing needs resolving on the way back in: every one of these is entered into
      * an empty form and posted to its own register endpoint, so a save always carries
-     * a freshly typed value and never a mask.
+     * a freshly typed value and never a mask. A webhook's form stays open once connected,
+     * and an empty URL there keeps the saved one.
      */
     const NOTIFICATION_SECRET_FIELDS = ['token', 'site_token', 'webhook_url', 'api_token', 'user_key'];
 
@@ -101,8 +104,42 @@ class SecretMasker
      *
      * 1 - one credential per provider: SMTP password, API keys, OAuth client secret.
      * 2 - plus the Gmail and Outlook access/refresh tokens and the SES access key.
+     * 3 - plus the SMTP2GO API key, left out when that provider was added.
      */
-    const ENCRYPT_VERSION = 2;
+    const ENCRYPT_VERSION = 3;
+
+    /**
+     * Whether a saved credential of this connection cannot be decrypted, because the keys in wp-config.php changed.
+     *
+     * fluentMailGetSettings() returns false for such a field. An empty string is a field with nothing saved.
+     *
+     * @param array $connection The connection's provider_settings.
+     * @return bool
+     */
+    public static function isUnreadable($connection)
+    {
+        $provider = (string) Arr::get($connection, 'provider');
+
+        // Not in use, so nothing is missing.
+        if ($provider === 'smtp' && Arr::get($connection, 'auth') === 'no') {
+            return false;
+        }
+
+        $fields = array_keys(isset(static::ENCRYPTED_FIELDS[$provider]) ? static::ENCRYPTED_FIELDS[$provider] : []);
+
+        // Gmail and Outlook keep their tokens in the database also when the app's credentials are in wp-config.php.
+        if (Arr::get($connection, 'key_store') === 'wp_config') {
+            $fields = array_intersect($fields, static::WITHHELD_FIELDS);
+        }
+
+        foreach ($fields as $field) {
+            if (Arr::get($connection, $field) === false) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /**
      * The connection fields that are stored encrypted, per provider.
@@ -128,11 +165,77 @@ class SecretMasker
         'pepipost'    => ['api_key' => 1],
         'postmark'    => ['api_key' => 1],
         'elasticmail' => ['api_key' => 1],
+        'smtp2go'     => ['api_key' => 3],
         'gmail'       => ['client_secret' => 1, 'access_token' => 2, 'refresh_token' => 2],
         'outlook'     => ['client_secret' => 1, 'access_token' => 2, 'refresh_token' => 2],
         'tosend'      => ['api_key' => 1],
         'cloudflare'  => ['api_key' => 1],
     ];
+
+    const ENDPOINT_FIELDS = [
+        'smtp' => ['host', 'port', 'username'],
+    ];
+
+    public static function endpointChanged($values, $stored)
+    {
+        if (!is_array($values) || !is_array($stored) || !$stored) {
+            return false;
+        }
+
+        $provider = isset($values['provider']) ? $values['provider'] : '';
+
+        if (!isset(static::ENDPOINT_FIELDS[$provider])) {
+            return false;
+        }
+
+        foreach (static::ENDPOINT_FIELDS[$provider] as $field) {
+            $submitted = isset($values[$field]) && is_scalar($values[$field]) ? trim((string)$values[$field]) : '';
+            $saved = isset($stored[$field]) && is_scalar($stored[$field]) ? trim((string)$stored[$field]) : '';
+
+            if ($field === 'host') {
+                $submitted = strtolower($submitted);
+                $saved = strtolower($saved);
+            }
+
+            if ($submitted !== $saved) {
+                return true;
+            }
+        }
+
+        if ($provider === 'smtp' && static::smtpSecurityLevel($values) < static::smtpSecurityLevel($stored)) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * How well an SMTP connection protects the password in transit:
+     * 2 = SSL or TLS required, 1 = opportunistic STARTTLS (auto TLS), 0 = none.
+     * A save that lowers this level counts as an endpoint change, so a stored
+     * password is never reused over a weaker connection than it was saved for.
+     * Switching between SSL and TLS keeps the level and keeps the password.
+     *
+     * @param array $settings
+     * @return int
+     */
+    protected static function smtpSecurityLevel($settings)
+    {
+        $encryption = isset($settings['encryption']) && is_scalar($settings['encryption'])
+            ? strtolower(trim((string)$settings['encryption']))
+            : '';
+
+        if (in_array($encryption, ['ssl', 'tls'], true)) {
+            return 2;
+        }
+
+        $autoTls = isset($settings['auto_tls']) && is_scalar($settings['auto_tls'])
+            ? (string)$settings['auto_tls']
+            : '';
+
+        // Matches Smtp\Handler: auto TLS is on unless it is set to 'no'.
+        return $autoTls !== 'no' ? 1 : 0;
+    }
 
     /**
      * Replace every stored credential in a settings array with the mask.
@@ -219,6 +322,9 @@ class SecretMasker
      * the forms can still tell "nothing saved yet" from "saved, not shown" - and so a
      * field the admin clears stays cleared rather than being masked back into place.
      *
+     * One that cannot be decrypted (false) goes out as an empty string. The form would
+     * send false back as the word "false", and that would be saved as the new password.
+     *
      * @param array $values
      * @param array|null $fields defaults to SECRET_FIELDS
      * @return array
@@ -234,6 +340,8 @@ class SecretMasker
         foreach ($fields as $field) {
             if (!empty($values[$field]) && is_string($values[$field])) {
                 $values[$field] = static::MASK;
+            } elseif (isset($values[$field]) && $values[$field] === false) {
+                $values[$field] = '';
             }
         }
 
@@ -274,13 +382,14 @@ class SecretMasker
 
         $fields = is_null($fields) ? static::SECRET_FIELDS : $fields;
         $stored = is_array($stored) ? $stored : [];
+        $endpointChanged = static::endpointChanged($values, $stored);
 
         foreach ($fields as $field) {
             if (!isset($values[$field]) || $values[$field] !== static::MASK) {
                 continue;
             }
 
-            $values[$field] = isset($stored[$field]) && is_string($stored[$field])
+            $values[$field] = !$endpointChanged && isset($stored[$field]) && is_string($stored[$field])
                 ? $stored[$field]
                 : '';
         }

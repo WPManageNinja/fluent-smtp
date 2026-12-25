@@ -1,6 +1,6 @@
 <template>
     <div>
-        <h3 class="fs_config_title">{{ $t('SMTP2GO API Settings') }}</h3>
+        <h2 class="fs_config_title">{{ $t('SMTP2GO API Settings') }}</h2>
         <el-radio-group size="small" v-model="connection.key_store">
             <el-radio-button value="db">{{ $t('Store in Database') }}</el-radio-button>
             <el-radio-button value="wp_config">{{ $t('Store in wp-config.php') }}</el-radio-button>
@@ -52,11 +52,6 @@
                 {{ $t('__SMTP2GO_REGION_TIP') }}
             </span>
         </el-form-item>
-
-        <span class="small-help-text" style="display:block;margin-top:-10px">
-            {{ $t('Get an API key from SMTP2GO:') }}
-            <a target="_blank" href="https://app-eu.smtp2go.com/sending/apikeys/">{{ $t('Create API Key.') }}</a>
-        </span>
     </div>
 </template>
 

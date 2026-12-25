@@ -1,6 +1,11 @@
 <template>
     <div class="dashboard">
-        <div v-if="is_new" class="fss_content">
+        <!--
+            First run sits on the page ground, not in a white box: the cards inside it
+            (the recommended service, the tiles, the form and its sidebar) are white
+            themselves, and a white box around white cards drew borders around nothing.
+        -->
+        <div v-if="is_new" class="fss_content fss_content_bare">
             <div class="fss_connection_intro">
                 <div class="fss_intro">
                     <h1>{{ $t('__wizard_title') }}</h1>
@@ -14,7 +19,8 @@
                     <el-button @click="skip_recommended = true" type="info">{{ $t('Skip') }}</el-button>
                 </div>
                 <template v-else>
-                    <h2>{{ $t('__wizard_instruction') }}</h2>
+                    <!-- Once a service is picked, the wizard's own "Connect <service>" row says this. -->
+                    <h2 v-if="!new_connection.provider">{{ $t('__wizard_instruction') }}</h2>
                     <connection-wizard
                         :connection="new_connection"
                         :is_new="true"
@@ -80,7 +86,7 @@
                         <div v-if="settings_stat.log_enabled == 'yes'" class="fsm_tile is_sent">
                             <span class="fsm_tile_icon"><el-icon><FsmIconSPromotion/></el-icon></span>
                             <span class="fsm_tile_label">{{ $t('Emails sent') }}</span>
-                            <span class="fsm_tile_value">{{ stats.sent }}</span>
+                            <span class="fsm_tile_value">{{ formatCount(stats.sent) }}</span>
                         </div>
 
                         <!--
@@ -95,19 +101,19 @@
                             :to="{ name: 'logs', query: { status: 'failed' } }">
                             <span class="fsm_tile_icon"><el-icon><FsmIconWarning/></el-icon></span>
                             <span class="fsm_tile_label">{{ $t('Emails failed') }}</span>
-                            <span class="fsm_tile_value">{{ stats.failed || 0 }}</span>
+                            <span class="fsm_tile_value">{{ formatCount(stats.failed) }}</span>
                         </router-link>
 
                         <div class="fsm_tile is_connections">
                             <span class="fsm_tile_icon"><el-icon><FsmIconLink/></el-icon></span>
                             <span class="fsm_tile_label">{{ $t('Active connections') }}</span>
-                            <span class="fsm_tile_value">{{ settings_stat.connection_counts }}</span>
+                            <span class="fsm_tile_value">{{ formatCount(settings_stat.connection_counts) }}</span>
                         </div>
 
                         <div class="fsm_tile is_senders">
                             <span class="fsm_tile_icon"><el-icon><FsmIconUser/></el-icon></span>
                             <span class="fsm_tile_label">{{ $t('Active senders') }}</span>
-                            <span class="fsm_tile_value">{{ settings_stat.active_senders }}</span>
+                            <span class="fsm_tile_value">{{ formatCount(settings_stat.active_senders) }}</span>
                         </div>
                     </div>
 

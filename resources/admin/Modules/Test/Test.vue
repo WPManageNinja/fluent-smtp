@@ -24,7 +24,7 @@
                     <div class="fsm_row_control">
                         <el-select autocomplete="off" data-bwignore data-lpignore="true" data-1p-ignore
                                    :aria-label="$t('From')"
-                                   :placeholder="$t('Pick an address, or type one')" v-model="form.from">
+                                   :placeholder="$t('Pick an address')" v-model="form.from">
                             <el-option
                                 v-for="(emailHash, email) in sender_emails"
                                 :key="email" :label="email"
@@ -81,7 +81,15 @@
                     >{{ inactiveMessage }}</el-alert>
                 </div>
 
-                <el-alert v-if="debug_info" type="error" :title="debug_info.message" show-icon/>
+                <el-alert v-if="debug_info" type="error" :title="debug_info.message" :description="debug_info.hint" show-icon/>
+                <el-alert
+                    v-if="debug_info && debug_info.sender_notice"
+                    :title="debug_info.sender_notice"
+                    :closable="false"
+                    type="warning"
+                    show-icon
+                    class="fsm_test_sender_notice"
+                />
             </div>
 
             <div v-else class="fsm_card_body">
@@ -91,6 +99,16 @@
                     <p v-if="time_taken_human" class="small-help-text">
                         <el-icon><FsmIconTimer /></el-icon> {{ time_taken_human }}
                     </p>
+
+                    <!-- A pass means little if another connection sent it, so it says so. -->
+                    <el-alert
+                        v-if="sender_notice"
+                        :title="sender_notice"
+                        :closable="false"
+                        type="warning"
+                        show-icon
+                        class="fsm_test_sender_notice"
+                    />
 
                     <!--
                         The ceiling this round trip puts on bulk sending. "Why is my
@@ -150,7 +168,8 @@
                 },
                 email_success: false,
                 time_taken_human: '',
-                throughput: null
+                throughput: null,
+                sender_notice: ''
             };
         },
         methods: {
@@ -159,10 +178,12 @@
                 this.debug_info = '';
                 this.time_taken_human = '';
                 this.throughput = null;
+                this.sender_notice = '';
 
                 this.$post('settings/test', { ...this.form }).then(res => {
                     this.time_taken_human = res.data.time_taken_human || '';
                     this.throughput = res.data.throughput || null;
+                    this.sender_notice = res.data.sender_notice || '';
                     this.$notify.success({
                         title: this.$t('Done'),
                         offset: 19,

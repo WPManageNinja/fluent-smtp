@@ -3,6 +3,7 @@
 namespace FluentMail\App\Models;
 
 use FluentMail\Includes\Support\Arr;
+use FluentMail\App\Services\SecretMasker;
 use FluentMail\App\Services\ConnectionHealth;
 use FluentMail\App\Services\Mailer\Manager;
 use FluentMail\App\Models\Traits\SendTestEmailTrait;
@@ -48,15 +49,28 @@ class Settings
 
         $extraMappings = $inputs['valid_senders'];
 
-        foreach ($extraMappings as $emailIndex => $email) {
-            if (in_array($email, $primaryEmails)) {
+        // Addresses match ignoring case (see findMappingKey()), so an additional
+        // sender that is another connection's primary in different case is
+        // dropped too; two mappings differing only in case would route by
+        // whichever came first.
+        $primaryEmailsLower = array_map('strtolower', array_map('strval', $primaryEmails));
+        foreach ($extraMappings as $emailIndex => $extraEmail) {
+            if (in_array(strtolower((string)$extraEmail), $primaryEmailsLower, true)) {
                 unset($extraMappings[$emailIndex]);
             }
         }
 
         $extraMappings[] = $email;
-        $extraMappings = array_unique($extraMappings);
-        $extraMappings = array_fill_keys($extraMappings, $uniqueKey);
+
+        // Keep the first spelling of each address.
+        $uniqueSenders = [];
+        foreach ($extraMappings as $extraEmail) {
+            $lower = strtolower((string)$extraEmail);
+            if (!isset($uniqueSenders[$lower])) {
+                $uniqueSenders[$lower] = $extraEmail;
+            }
+        }
+        $extraMappings = array_fill_keys(array_values($uniqueSenders), $uniqueKey);
 
         $mappings = array_merge($mappings, $extraMappings);
 
@@ -90,6 +104,19 @@ class Settings
 
         fluentMailSetSettings($settings);
 
+        /*
+         * The connection was validated just before this save, so the last daily
+         * result says nothing about it any more. Leaving an old error in place
+         * keeps the badge red until the next run. The key changes with the
+         * sender email, so the row under the old key goes too.
+         */
+        $health = new ConnectionHealth();
+        $health->forget($key);
+
+        if ($uniqueKey !== $key) {
+            $health->forget($uniqueKey);
+        }
+
         return $settings;
     }
 
@@ -101,6 +128,79 @@ class Settings
     public function saveGlobalSettings($data)
     {
         return fluentMailSetSettings($data);
+    }
+
+    /**
+     * Save settings stored under an older ENCRYPT_VERSION once more, so a field
+     * added to ENCRYPTED_FIELDS since then does not stay plaintext until an admin
+     * happens to save something.
+     *
+     * Not when the stored test value fails to decrypt. The SALT keys have changed
+     * then, every secret reads as false, and saving would replace the ciphertext
+     * with that and hide the admin notice about it.
+     *
+     * @return bool whether the settings were rewritten
+     */
+    public function upgradeEncryption()
+    {
+        $stored = get_option($this->optionName);
+
+        if (!is_array($stored) || empty($stored['connections'])) {
+            return false;
+        }
+
+        // Without it nothing is encrypted, and the settings would still be marked as done.
+        if (!extension_loaded('openssl')) {
+            return false;
+        }
+
+        if ((int) Arr::get($stored, 'encrypt_version', 1) >= SecretMasker::ENCRYPT_VERSION) {
+            return false;
+        }
+
+        if (!empty($stored['use_encrypt']) && fluentMailEncryptDecrypt(Arr::get($stored, 'test'), 'd') !== 'test') {
+            return false;
+        }
+
+        // Saved before FluentSMTP encrypted anything. The next save by the admin does it, not an update:
+        // from then on, a password is lost when the keys in wp-config.php change.
+        if (!array_key_exists('use_encrypt', $stored)) {
+            return false;
+        }
+
+        $version = (int) Arr::get($stored, 'encrypt_version', 1);
+        $isNeeded = false;
+
+        foreach ($stored['connections'] as $connection) {
+            $settings = (array) Arr::get($connection, 'provider_settings', []);
+
+            if (Arr::get($settings, 'disable_encryption') === 'yes') {
+                continue;
+            }
+
+            foreach (Arr::get(SecretMasker::ENCRYPTED_FIELDS, Arr::get($settings, 'provider'), []) as $field => $since) {
+                if ($since <= $version || empty($settings[$field])) {
+                    continue;
+                }
+
+                // Nobody asked for this write, so it must not cost a key.
+                if (fluentMailEncryptDecrypt(fluentMailEncryptDecrypt($settings[$field], 'e'), 'd') !== (string) $settings[$field]) {
+                    return false;
+                }
+
+                $isNeeded = true;
+            }
+        }
+
+        if (!$isNeeded) {
+            return false;
+        }
+
+        // The daily task can run for a while, and another request can have saved a new access token since it began.
+        wp_cache_delete('alloptions', 'options');
+        wp_cache_delete($this->optionName, 'options');
+
+        return fluentMailSetSettings(fluentMailGetSettings([], false));
     }
 
     public function delete($key)
@@ -211,16 +311,47 @@ class Settings
     public function getConnection($email)
     {
         $settings = $this->getSettings();
-        $mappings = $this->getMappings($settings);
         $connections = $this->getConnections($settings);
+        $key = static::findMappingKey($this->getMappings($settings), $email);
 
-        if (isset($mappings[$email])) {
-            if (isset($connections[$mappings[$email]])) {
-                return $connections[$mappings[$email]];
-            }
+        if ($key && isset($connections[$key])) {
+            return $connections[$key];
         }
 
         return [];
+    }
+
+    /**
+     * The connection key an address is mapped to, or null.
+     *
+     * Mappings are keyed by the address exactly as it was saved, but the local
+     * part and domain a plugin hands wp_mail() may differ from it in case
+     * (`Support@example.com`). Missing the mapping is not harmless: the mail
+     * goes out through the default connection and, when that forces its sender,
+     * from the wrong address. The exact key wins; otherwise the first mapping
+     * that matches ignoring case.
+     *
+     * @param array $mappings
+     * @param string $email
+     * @return string|null
+     */
+    public static function findMappingKey($mappings, $email)
+    {
+        if (!$mappings || !is_string($email) || $email === '') {
+            return null;
+        }
+
+        if (isset($mappings[$email])) {
+            return $mappings[$email];
+        }
+
+        foreach ($mappings as $mappedEmail => $key) {
+            if (strcasecmp((string)$mappedEmail, $email) === 0) {
+                return $key;
+            }
+        }
+
+        return null;
     }
 
     public function updateMiscSettings($misc)

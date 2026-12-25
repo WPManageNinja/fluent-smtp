@@ -1,6 +1,6 @@
 <template>
     <div>
-        <h3 class="fs_config_title">{{ $t('Elastic Email API Settings') }}</h3>
+        <h2 class="fs_config_title">{{ $t('Elastic Email API Settings') }}</h2>
         <el-radio-group size="small" v-model="connection.key_store">
             <el-radio-button value="db">{{ $t('Store in Database') }}</el-radio-button>
             <el-radio-button value="wp_config">{{ $t('Store in wp-config.php') }}</el-radio-button>
@@ -40,15 +40,9 @@
             </el-form-item>
         </div>
 
-        <span class="small-help-text" style="display:block;margin-top:-10px">
-            {{ $t('Get an API key from Elastic Email: ') }}
-            <a target="_blank" href="https://elasticemail.com/account#/settings/new/manage-api">{{
-                    $t('Get API Key.')
-                }}</a>
-        </span>
 
         <el-row class="fsmtp_compact" :gutter="30">
-            <el-col :span="12">
+            <el-col :span="24">
                 <el-form-item :label="$t('Email Type')">
                     <el-radio-group
                         v-model="connection.mail_type"
@@ -56,6 +50,9 @@
                         <el-radio value="transactional">{{ $t('Transactional') }}</el-radio>
                         <el-radio value="marketing">{{ $t('Marketing') }}</el-radio>
                     </el-radio-group>
+                    <span class="small-help-text" style="display:block">
+                        {{ $t('Marketing emails get an unsubscribe link from Elastic Email, and every recipient, CC and BCC included, gets a copy of their own. Emails with their own List-Unsubscribe header, such as newsletters, are always sent as marketing.') }}
+                    </span>
                 </el-form-item>
             </el-col>
         </el-row>

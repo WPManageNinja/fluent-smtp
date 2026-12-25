@@ -2,8 +2,8 @@
 Contributors: techjewel, wpmanageninja, heera, adreastrian
 Tags: smtp, wp mail smtp, amazon ses, sendgrid, mailgun
 Requires at least: 6.5
-Tested up to: 7.1
-Stable tag: 2.4.2
+Tested up to: 7.2
+Stable tag: 2.6.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
@@ -11,7 +11,6 @@ License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Free WP Mail SMTP plugin. Fix WordPress email deliverability with Gmail, Amazon SES, SendGrid, Mailgun, Postmark, Cloudflare, Brevo or any SMTP.
 
 == Description ==
-
 ### WP Mail SMTP Plugin for Any Email Service Provider
 Are your WordPress emails not sending, landing in spam, or failing silently? FluentSMTP is a free **WordPress SMTP plugin** that fixes email deliverability by routing every `wp_mail()` call through the email service you choose: **Gmail, Google Workspace, Amazon SES, SendGrid, Mailgun, Cloudflare Email, toSend, Postmark, Brevo (Sendinblue), SparkPost, Netcore, Elastic Email, SMTP2GO, Outlook / Office 365, Zoho**, or any SMTP host.
 
@@ -55,11 +54,12 @@ FluentSMTP is built for speed, reliability and scale.
 * Email routing across multiple email connections
 * Connect any email service provider or SMTP server
 * Fallback email connection when the primary one fails
+* Automatic retry of failed emails
 * Email logging with full headers, body and server response
 * Resend any logged email to any recipient
 * Detailed email reporting and charts
 * Daily connection health monitoring
-* Failure alerts via Telegram, Slack, Discord and Pushover
+* Failure alerts via Slack, Microsoft Teams, Telegram, Discord, Pushover and webhooks
 * WP-CLI support
 * A fast, modern admin with a dark theme
 
@@ -76,6 +76,8 @@ FluentSMTP logs every email your WordPress site sends, so you can check at any t
 
 == 🎉 Amazon SES (Native API Connection) ==
 The Amazon SES connection sends your WordPress email through Amazon's low-cost, high-deliverability infrastructure, set up in a couple of minutes. It uses Amazon's current SES API and supports every SES region, including the EU Sovereign Cloud.
+
+For a least-privilege IAM policy, `ses:SendRawEmail` is required to send mail. The read-only actions `ses:ListIdentities` and `ses:GetSendQuota` are optional: they enable verified-identity discovery and dashboard quota diagnostics, but are not required for delivery.
 
 The SES client reuses its cURL connection across sends, so a burst of emails does not pay for a new handshake each time.
 
@@ -153,7 +155,6 @@ You can set the following options:
 Read the <a href="https://fluentsmtp.com/docs/set-up-fluent-smtp-with-any-host-or-mailer/">SMTP connection documentation</a>
 
 == 🚀 A Fast, Modern Admin 🚀 ==
-
 * Built with Vue 3 as a single-page application, with a light and a dark theme.
 * A lean interface that needs no learning curve.
 * A dashboard with charts and stats showing how your email is doing.
@@ -179,8 +180,8 @@ Manage FluentSMTP from the terminal, which matters most when the emails you need
 * <code>wp fluent-smtp stats</code> - sent and failed counts
 * <code>wp fluent-smtp prune-logs</code> - clean up old email logs
 
-== 🚀 Real-time Notifications on Email Failures via Telegram, Slack, Discord and Pushover 🚀 ==
-Connect Telegram, Slack, Discord or Pushover, as many as you want at once, and FluentSMTP messages you there the moment an email fails to send, so you find out before your customers do.
+== 🚀 Real-time Notifications on Email Failures via Slack, Teams, Telegram, Discord, Pushover and Webhooks 🚀 ==
+Connect Slack, Microsoft Teams, Telegram, Discord, Pushover or your own webhook (Zapier, Make, n8n, ntfy, Google Chat, Mattermost) in the JSON format it expects, as many as you want at once, and FluentSMTP messages you there the moment an email fails to send, so you find out before your customers do.
 
 == 🚀 Security 🚀 ==
 FluentSMTP is built with security and scale in mind, and gives you several ways to keep your credentials and your sending safe.
@@ -251,8 +252,14 @@ If you like this plugin, then consider checking out our other plugins:
 * [Ninja Charts – Best WP Charts Plugin for WordPress](https://wordpress.org/plugins/ninja-charts/)
 * [Paymattic – Simple Payment Donations & Subscriptions Plugin](https://wordpress.org/plugins/wp-payment-form/)
 
-== Installation ==
+== External services ==
+FluentSMTP connects to outside services only for features you use:
 
+* **Your email service.** Each email is sent to the provider you connect (for example Amazon SES, Gmail, Microsoft 365, SendGrid, Mailgun, Postmark, Brevo, SparkPost, Netcore, Elastic Email, SMTP2GO, Cloudflare or toSend), with its recipients, content and attachments. Gmail and Microsoft 365 connections also renew their sign-in token once a day. The provider's own terms and privacy policy apply.
+* **fluentsmtp.com.** The built-in documentation loads from fluentsmtp.com when you open it (cached for 6 hours). It is also used when you turn these on: the Gmail / Google Workspace sign-in redirects through fluentsmtp.com/gapi/; Telegram failure alerts are relayed through fluentsmtp.com, with the provider name and error message; connecting the Slack bot registers your site there; and the optional newsletter signup sends your name and email. [Terms](https://fluentsmtp.com/terms-and-conditions/), [Privacy Policy](https://fluentsmtp.com/privacy-policy/).
+* **Slack, Microsoft Teams, Discord, Pushover and webhooks.** Failure alerts go straight to the webhook or account you add, with the site address, the recipient, the subject and the error.
+
+== Installation ==
 1. Install FluentSMTP either via the WordPress.org plugin repository or by uploading the files to your server.
 2. Activate FluentSMTP.
 3. Go to Settings -> FluentSMTP in the WordPress admin.
@@ -320,7 +327,28 @@ Yes. FluentSMTP has a native toSend integration. Create an API key in the toSend
 
 = How do I know if one of my connections has stopped working? =
 
-FluentSMTP checks every connection once a day. If one starts failing, from an expired OAuth token or a revoked API key, it is flagged on the dashboard and sent to your configured notification channels (Telegram, Slack, Discord or Pushover). You can also run <code>wp fluent-smtp health</code> from the command line at any time.
+FluentSMTP checks every connection once a day. If one starts failing, from an expired OAuth token or a revoked API key, it is flagged on the dashboard and sent to your configured notification channels (Slack, Microsoft Teams, Telegram, Discord, Pushover or a webhook). You can also run <code>wp fluent-smtp health</code> from the command line at any time.
+
+= Can FluentSMTP try again when an email fails? =
+
+Yes. Turn on "Retry Failed Emails" in the General Settings. FluentSMTP then tries once more after 5 minutes, through the same connection first and then through your fallback connection. When one email goes out again, the other waiting emails of the same sender follow at once. The failure alert waits for this retry. Retries run on WP-Cron, so on a site with very few visits they can start later.
+
+An email is not tried again when the service may have accepted it, when the server refused it for good, or when one of its attachments was changed or is no longer on the server. When you retry an email by hand, its automatic retry is cancelled. FluentCRM campaign emails are not included, because FluentCRM can resend them itself. Developers can change this with the <code>fluentsmtp_auto_retry_delays</code> and <code>fluentsmtp_should_auto_retry</code> filters.
+
+= Why do I have to enter my SMTP password or API key again and again? =
+
+FluentSMTP encrypts it with the security keys in your wp-config.php. When those keys change, it can no longer be read. Some security plugins and hosts change them on a schedule. To stop this, add your own keys to wp-config.php, each with a long random value, and then save the connection again:
+
+<code>define('FLUENTMAIL_ENCRYPT_KEY', 'your-long-random-value');</code>
+<code>define('FLUENTMAIL_ENCRYPT_SALT', 'another-long-random-value');</code>
+
+= Who can open FluentSMTP on a multisite network? =
+
+Only super admins. Whoever can open it can read the logged emails and choose the server that sends them, and a password reset email of a super admin can be one of those. Emails, alerts and reports of every site keep working as they are set up.
+
+If you trust the administrators of the single sites with that, add this to a file in wp-content/mu-plugins:
+
+<code>add_filter('fluent_mail/manage_capability', function () { return 'manage_options'; });</code>
 
 = Can I use FluentSMTP from WP-CLI? =
 
@@ -339,25 +367,49 @@ Please <a href="https://wpmanageninja.com/support-tickets/">submit an issue in o
 We use Patchstack to manage security reports. <a href="https://patchstack.com/database/vdp/fluent-smtp">Please report it on our Patchstack page</a>.
 
 == Screenshots ==
-1. FluentSMTP Dashboard
-2. Setting up a connection
-3. Settings Overview
-4. Sending a test email
-5. Email Logs
-6. View Email from Log
-
+1. Dashboard: sent and failed emails, sending stats, and your busiest hours at a glance
+2. Add a connection: pick any SMTP server or one of the built-in email services
+3. Settings: all your email connections, email logging and delivery settings in one place
+4. Send a test email from any connection in seconds
+5. Email logs: search every email, spot failures, and resend or retry with one click
+6. Email details: preview the message and check how it was delivered
 
 == Changelog ==
 
-= 2.4.2 (Date: Oct 04, 2026) =
+= 2.6.1 (Date: TBD) =
 - Fixed the admin showing English dates, month names and date-picker panels on sites running in another language. The dashboard, email log, log details and sending chart now follow the language the admin is reading the site in
 - Fixed Element Plus controls showing English text, including the email log's pagination totals and the date range picker's weekday and month names
 - Fixed the Telegram activation command being sent to translators. It has to stay the literal text the bot understands
-- Improved the toSend, Gmail and email simulation instructions so translators get whole sentences with placeholders instead of fragments to reorder by hand
+- Improved the Gmail and email simulation instructions so translators get whole sentences with placeholders instead of fragments to reorder by hand
 - Improved the "This site already has FluentSMTP installed" notice and the test email footer, which were assembled from sentence fragments around their links
 - Fixed the same "failed" status being stored and translated under two spellings, and "learn why it's free" being translatable under two
 - Fixed the dashboard sending chart's month labels staying English when a monthly range was selected, and the resend history times not following the site's language
 - Note for developers: a monthly sending-stats bucket is now keyed "2026-09" instead of "Sep 2026"
+
+= 2.6.0 (Date: Dec 23, 2026) =
+- Added an automatic retry of failed emails after 5 minutes. It is off by default; turn it on in the General Settings
+- Added alerts to Microsoft Teams, to any public https webhook with your own JSON, and to Slack with your own webhook URL
+- Added hints on what to check when an SMTP email fails, and a notice when a test email went out from another sender
+- Changed: on a multisite network, only super admins can open FluentSMTP by default. The FAQ has the filter that lets site administrators in again
+- Changed: by default, SMTP gives up after 15 seconds without a connection or 45 seconds without a greeting. Discord webhooks need a public https URL
+- Improved security: the SMTP2GO API key is now encrypted in the database
+- Fixed saved passwords getting lost when the security keys in wp-config.php change, alert channels turning themselves on again, the wrong account at the Microsoft sign-in, and other minor issues
+
+= 2.5.0 (Date: Dec 07, 2026) =
+- Redesigned the connection form, with a sidebar of setup steps for every email service
+- Moved Elastic Email to its v4 API, and added the SparkPost EU region and the remaining Amazon SES regions
+- Added custom headers on Brevo and SMTP2GO, inline images on toSend, Brevo and Elastic Email, and the SMTP server's reason for a failed send
+- Improved security: the Elastic Email and toSend API keys are sent in a header, not the URL
+- Fixed errors on Netcore and on non-UTF-8 email with Elastic Email, non-ASCII text lost on resend, and other minor issues
+
+= 2.4.5 (Date: Nov 04, 2026) =
+- Added the SendGrid EU region and an API region choice for SMTP2GO
+- Added support for in-memory attachments (such as generated PDF invoices) and inline images on API providers
+- Added a warning before resending a logged email whose attachments can't be included
+- Improved SMTP and Amazon SES connection settings: safer credential changes and better validation
+- Improved the admin UI: a clearer dashboard heatmap, better dark mode contrast, a badge for simulated emails, and formatted counts
+- Fixed Reply-To and sender address issues on several providers, and broken emails on Mailgun and PepiPost
+- Fixed empty message IDs in the email log, PHP 8.5 deprecation notices, and other minor issues
 
 = 2.4.1 (Date: Sep 27, 2026) =
 - Fixed Outlook / Office 365 connections failing to authorize on servers where Microsoft returned an HTML error page instead of a token
@@ -574,6 +626,9 @@ We use Patchstack to manage security reports. <a href="https://patchstack.com/da
 * Let's Make Email Sending Easier!
 
 == Upgrade Notice ==
+
+= 2.6.0 =
+On a multisite network, only super admins can open FluentSMTP by default now. The FAQ shows how to let site administrators in again. Your connections, settings and email logs are kept as they are.
 
 = 2.4.0 =
 FluentSMTP 2.4.0 has a redesigned admin and requires WordPress 6.5 or newer. Your connections, settings and email logs are kept as they are.

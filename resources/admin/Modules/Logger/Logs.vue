@@ -74,10 +74,17 @@
                             -->
                             <el-table-column :label="$t('Subject')" min-width="280"
                                              show-overflow-tooltip>
+                                <!--
+                                    Simulated is a chip in front of the subject, not red
+                                    text after it. Nothing failed, so it is the caution
+                                    tint rather than danger. And it leads because the
+                                    cell truncates: after a long subject the ellipsis
+                                    used to cut it off.
+                                -->
                                 <template #default="scope">
-                                    <span style="cursor: pointer" @click="handleView(scope.row)">{{ scope.row.subject }}</span>
                                     <span v-if="scope.row.extra && scope.row.extra.provider == 'Simulator'"
-                                          class="fsm_log_simulated">{{ $t(' - Simulated') }}</span>
+                                          class="fsm_tag is_pending fsm_log_simulated">{{ $t('Simulated') }}</span>
+                                    <span style="cursor: pointer" @click="handleView(scope.row)">{{ scope.row.subject }}</span>
                                 </template>
                             </el-table-column>
 
@@ -104,6 +111,9 @@
                                     <span class="fsm_tag" :class="statusClass(scope.row.status)">
                                         {{ statusLabel(scope.row.status) }}
                                     </span>
+                                    <span v-if="scope.row.status == 'failed' && scope.row.next_retry" class="fsm_log_next_retry">
+                                        {{ $t('Will retry') }}
+                                    </span>
                                 </template>
                             </el-table-column>
 
@@ -129,7 +139,7 @@
                                         <el-button
                                             size="small"
                                             icon="FsmIconRefresh"
-                                            @click="handleRetry(scope.row, 'retry')"
+                                            @click="handleRetryClick(scope.row)"
                                             v-if="scope.row.status == 'failed'"
                                         >{{ $t('Retry') }}
                                         </el-button>
@@ -205,6 +215,7 @@ import LogFilter from './LogFilter';
 import LogViewer from './LogViewer';
 import LogBulkAction from './BulkAction';
 import ResendDialog from './ResendDialog';
+import {confirmResendWithoutAttachments, confirmBulkResendWithoutAttachments, notifyResendResult, loadAttachmentStatus} from './attachmentStatus';
 import isEmpty from 'lodash/isEmpty'
 
 export default {
@@ -381,7 +392,7 @@ export default {
                 return this.handleResendBulk(this.selectedLogs);
             }
         },
-        handleRetry(row, type, recipients = null) {
+        handleRetry(row, type, recipients = null, target = null) {
             this.loading = true;
 
             const payload = {
@@ -391,6 +402,10 @@ export default {
 
             if (recipients && recipients.length) {
                 payload.recipients = recipients;
+            }
+
+            if (target) {
+                payload.target = target;
             }
 
             return this.$post('logs/retry', payload).then(res => {
@@ -407,11 +422,10 @@ export default {
                 row.resent_count = res.data.email.resent_count;
                 row.updated_at = res.data.email.updated_at;
                 row.extra = res.data.email.extra;
-                this.$notify.success({
-                    offset: 19,
-                    title: this.$t('Done'),
-                    message: res.data.message
-                });
+                if (res.data.email.attachment_list) {
+                    row.attachment_list = res.data.email.attachment_list;
+                }
+                notifyResendResult(this, res);
                 return true;
             }).fail(error => {
                 this.$notify.error({
@@ -419,15 +433,28 @@ export default {
                     title: this.$t('Error'),
                     message: this.$errorMessage(error)
                 });
+                // Trying it by hand ends the automatic retries, once the server got that far.
+                if (error.responseJSON?.data?.next_retry === '') {
+                    row.next_retry = '';
+                }
                 return false;
             }).always(() => {
                 this.loading = false;
             });
         },
+        handleRetryClick(row) {
+            confirmResendWithoutAttachments(this, row)
+                .then(() => this.handleRetry(row, 'retry'))
+                .catch(() => {});
+        },
         handleResendClick(row) {
-            this.resendDialog.log = row;
-            this.resendDialog.resending = false;
-            this.resendDialog.visible = true;
+            // The dialog lists the attachments a resend can't include; ask the
+            // server now, since the log list does not check files.
+            loadAttachmentStatus(this, [row]).then(() => {
+                this.resendDialog.log = row;
+                this.resendDialog.resending = false;
+                this.resendDialog.visible = true;
+            });
         },
         handleResendConfirm(payload) {
             const row = this.resendDialog.log;
@@ -435,10 +462,10 @@ export default {
                 return;
             }
 
-            const recipients = payload.target === 'original' ? null : payload.recipients;
+            const recipients = payload.target === 'custom' ? payload.recipients : null;
 
             this.resendDialog.resending = true;
-            this.handleRetry(row, 'resend', recipients).always(() => {
+            this.handleRetry(row, 'resend', recipients, payload.target).always(() => {
                 this.resendDialog.resending = false;
                 this.resendDialog.visible = false;
             });
@@ -531,15 +558,32 @@ export default {
                 return false;
             }
 
+            const rows = (this.logs || []).filter(row => selectedIds.includes(row.id));
+
+            return confirmBulkResendWithoutAttachments(this, rows)
+                .then(() => this.sendResendBulk(selectedIds))
+                .catch(() => {});
+        },
+        sendResendBulk(selectedIds) {
             this.loading = true;
             this.$post('logs/retry-bulk', {
-                log_ids: selectedIds
+                log_ids: selectedIds,
+                failed_ids: (this.logs || []).filter(row => row.status === 'failed' && selectedIds.includes(row.id)).map(row => row.id)
             }).then(res => {
-                this.$notify.success({
-                    offset: 19,
-                    title: this.$t('Done'),
-                    message: res.data.message
-                });
+                if (res.data.without_attachments) {
+                    this.$notify.warning({
+                        offset: 19,
+                        title: this.$t('Sent without some attachments'),
+                        message: res.data.message,
+                        duration: 8000
+                    });
+                } else {
+                    this.$notify.success({
+                        offset: 19,
+                        title: this.$t('Done'),
+                        message: res.data.message
+                    });
+                }
                 this.selectedLogs = [];
                 this.fetch();
             })

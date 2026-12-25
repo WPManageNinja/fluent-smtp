@@ -67,16 +67,51 @@ class Handler extends BaseHandler
             if ($isOKCode) {
                 $returnResponse = [
                     'id'      => Arr::get($responseBody, 'data.message_id'),
-                    'message' => Arr::get($responseBody, 'message_id')
+                    'message' => Arr::get($responseBody, 'message')
                 ];
             } else {
-                $returnResponse = new \WP_Error($responseCode, Arr::get($responseBody, 'error', __('Unknown Error', 'fluent-smtp')), $responseBody);
+                $returnResponse = new \WP_Error($responseCode, $this->errorMessage($responseBody), $responseBody);
             }
         }
 
         $this->response = $returnResponse;
 
         return $this->handleResponse($this->response);
+    }
+
+    /**
+     * Netcore's error text. The API sends `error` as a string for some failures
+     * (a bad key) and as a list of {message, field} for others (a bad request).
+     * The list used to reach WP_Error as an array, so the log showed "Array"
+     * instead of the reason.
+     *
+     * @param mixed $responseBody
+     * @return string
+     */
+    protected function errorMessage($responseBody)
+    {
+        $error = is_array($responseBody) ? Arr::get($responseBody, 'error') : null;
+
+        if (is_string($error) && $error !== '') {
+            return $error;
+        }
+
+        if (is_array($error)) {
+            $messages = [];
+            foreach ($error as $item) {
+                if (is_array($item) && !empty($item['message']) && is_string($item['message'])) {
+                    $field = isset($item['field']) && is_string($item['field']) && $item['field'] !== '' ? ' (' . $item['field'] . ')' : '';
+                    $messages[] = $item['message'] . $field;
+                } elseif (is_string($item) && $item !== '') {
+                    $messages[] = $item;
+                }
+            }
+            if ($messages) {
+                return implode('; ', $messages);
+            }
+        }
+
+        return __('Unknown Error', 'fluent-smtp');
     }
 
     public function setSettings($settings)
@@ -148,23 +183,38 @@ class Handler extends BaseHandler
         }, $this->getParam('headers.bcc'));
     }
 
+    /**
+     * The `content` parts of the v5 request.
+     *
+     * The v5 API accepts only `html` and `amp` parts (the official SDK's TypeEnum),
+     * so a plain-text alternative cannot be sent, and AltBody is not AMP. HTML and
+     * multipart email goes out as its HTML body. A plain-text email goes out as
+     * HTML too, escaped exactly and with its line breaks kept, so it reads as
+     * written; one that carries HTML tags is left as it is.
+     *
+     * @return array[]
+     */
     protected function getBody()
     {
-        $return = [
-            [
-                'type'  => 'html',
-                'value' => $this->getParam('message')
-            ]
-        ];
+        $message = (string) $this->getParam('message');
+        $contentType = strtolower((string) $this->phpMailer->ContentType . ' ' . (string) $this->getHeader('content-type'));
+        $isHtml = strpos($contentType, 'html') !== false || strpos($contentType, 'multipart/alternative') !== false;
 
-        if ($this->phpMailer->contentType == 'multipart/alternative') {
-            $return[] = [
-                'type'  => 'amp',
-                'value' => $this->phpMailer->AltBody
-            ];
+        // A body declared as plain text that carries HTML tags (a plugin that sends
+        // HTML without setting the content type) goes out as before, unescaped.
+        // Only a real tag counts: a tag name followed by a space, "/" or ">", or a
+        // comment or doctype. strip_tags() also treats "Name <john@example.com>"
+        // and "<https://...>" as tags, which sent such text raw and lost it.
+        if (!$isHtml && !preg_match('~<(?:/?[a-z][a-z0-9-]*(?:[\s/][^<>]*)?>|!--|!doctype\b)~i', $message)) {
+            $message = nl2br(htmlspecialchars($message, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', true), false);
         }
 
-        return $return;
+        return [
+            [
+                'type'  => 'html',
+                'value' => $message
+            ]
+        ];
     }
 
     protected function getAttachments()
@@ -172,25 +222,15 @@ class Handler extends BaseHandler
         $data = [];
 
         foreach ($this->getParam('attachments') as $attachment) {
-            $file = false;
-            $fileName = null;
-
             try {
-                // Use secure file reading with path traversal protection
-                $file = $this->secureFileRead($attachment[0]);
-                $fileName = $this->getAttachmentName($attachment);
+                $file = self::attachmentContent($attachment);
             } catch (\Exception $e) {
-                // Log error and skip this attachment
                 $this->logAttachmentFailure('PepiPost', $e);
-                $file = false;
-            }
-
-            if ($file === false) {
                 continue;
             }
 
             $data[] = [
-                'name'    => $fileName,
+                'name'    => self::attachmentName($attachment),
                 'content' => base64_encode($file)
             ];
         }

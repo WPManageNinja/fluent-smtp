@@ -4,6 +4,20 @@ use FluentMail\App\Hooks\Handlers\AdminMenuHandler;
 use FluentMail\App\Services\Reporting;
 
 return function () {
+    FsmtpTest::case('administrators have access on a single site, only super admins on a network, and the filter decides over both', function () {
+        // A process of its own, because one WordPress is either the one or the other.
+        $script = 'function is_multisite() { return $GLOBALS["argv"][1] === "1"; }'
+            . 'function apply_filters($name, $value) { return $name === "fluent_mail/manage_capability" && $GLOBALS["argv"][2] ? $GLOBALS["argv"][2] : $value; }'
+            . 'define("ABSPATH", "/"); error_reporting(0); require $GLOBALS["argv"][3]; echo "[" . fluentMailManageCapability() . "]";';
+
+        foreach ([['0', '', 'manage_options'], ['1', '', 'manage_network_options'], ['0', 'suite_cap', 'suite_cap'], ['1', 'manage_options', 'manage_options']] as $case) {
+            $output = (string) shell_exec(implode(' ', array_map('escapeshellarg', [PHP_BINARY, '-r', $script, $case[0], $case[1], FLUENTMAIL_PLUGIN_PATH . 'app/Functions/helpers.php'])) . ' 2>/dev/null');
+            FsmtpTest::assert(false !== strpos($output, '[' . $case[2] . ']'), 'network ' . $case[0] . ', filter "' . $case[1] . '": expected ' . $case[2] . ', got ' . substr($output, -200));
+        }
+
+        FsmtpTest::assertSame(is_multisite() ? 'manage_network_options' : 'manage_options', fluentMailManageCapability(), 'this site');
+    });
+
     /** Prove the requested process-local timezone is the clock under test. */
     $assertTimezoneAxis = function () {
         $requested = getenv('FSMTP_TEST_GMT_OFFSET');

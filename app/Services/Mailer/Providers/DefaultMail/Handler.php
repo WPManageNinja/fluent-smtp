@@ -64,6 +64,12 @@ class Handler extends BaseHandler
 
     protected function handleFailure($exception)
     {
+        // Another plugin's relay: there is no telling at which point it failed.
+        // SingleTo sends to each recipient on its own, and some can have it already.
+        if ($this->phpMailer->Mailer === 'smtp' || (!empty($this->phpMailer->SingleTo) && count($this->phpMailer->getToAddresses()) > 1)) {
+            $this->noRetry = self::MAYBE_ACCEPTED;
+        }
+
         $error = new \WP_Error($exception->getCode(), $exception->getMessage(), []);
         return $this->handleResponse($error);
     }

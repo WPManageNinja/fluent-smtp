@@ -11,8 +11,8 @@ use FluentMail\App\Services\NotificationHelper;
  */
 return function () {
     $channels = [
-        'discord'  => ['status' => 'yes', 'channel_name' => 'suite', 'webhook_url' => 'https://discord.example.test/hook'],
-        'slack'    => ['status' => 'yes', 'token' => 'suite-token', 'webhook_url' => 'https://slack.example.test/hook'],
+        'discord'  => ['status' => 'yes', 'channel_name' => 'suite', 'webhook_url' => 'https://discord.com/api/webhooks/1/suite'],
+        'slack'    => ['status' => 'yes', 'token' => 'suite-token', 'webhook_url' => 'https://hooks.slack.com/services/T/B/suite'],
         'pushover' => ['status' => 'yes', 'api_token' => 'suite-api-token', 'user_key' => 'suite-user-key'],
     ];
 

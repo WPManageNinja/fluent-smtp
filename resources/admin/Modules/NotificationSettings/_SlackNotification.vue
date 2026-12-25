@@ -24,6 +24,25 @@
                     </el-form-item>
                 </el-form>
                 <p class="fss_alert_settings__privacy-note">{{ $t('FluentSMTP does not store your notification data. ')}} <a target="_blank" rel="noopener" href="https://fluentsmtp.com/docs/email-sending-error-notification-slack/">{{ $t('Read the documentation') }}</a>.</p>
+                <el-button link type="primary" @click="configure_state = 'webhook'">{{ $t('Use my own Slack webhook URL instead') }}</el-button>
+            </div>
+            <div v-else>
+                <p class="fss_alert_settings__intro">
+                    {{ $t('__SLACK_WEBHOOK_INTRO') }} <a target="_blank" rel="noopener" href="https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/">{{ $t('How to create a Slack webhook') }}</a>.
+                </p>
+                <el-form class="fss_compact_form fss_alert_settings__form" :model="webhookForm" label-position="top" @submit.prevent>
+                    <el-form-item :label="$t('Webhook URL')">
+                        <el-input v-model="webhookForm.webhook_url" placeholder="https://hooks.slack.com/services/"/>
+                    </el-form-item>
+                    <el-form-item>
+                        <el-button @click="saveWebhook()" v-loading="processing"
+                                   :disabled="!webhookForm.webhook_url || processing"
+                                   type="primary">
+                            {{ $t('Connect') }}
+                        </el-button>
+                    </el-form-item>
+                </el-form>
+                <el-button link type="primary" @click="configure_state = 'form'">{{ $t('Use the FluentSMTP Slack bot instead') }}</el-button>
             </div>
         </div>
         <div v-else>
@@ -69,9 +88,28 @@ export default {
                 site_pin: '',
                 site_token: ''
             },
+            webhookForm: {
+                webhook_url: ''
+            },
         }
     },
     methods: {
+        saveWebhook() {
+            this.processing = true;
+            this.$post('settings/slack/webhook', {
+                settings: this.webhookForm
+            })
+                .then((response) => {
+                    this.$notify.success(response.data.message);
+                    window.location.reload();
+                })
+                .catch((errors) => {
+                    this.$notify.error(this.$errorMessage(errors));
+                })
+                .always(() => {
+                    this.processing = false;
+                });
+        },
         registerSite() {
             this.processing = true;
             this.$post('settings/slack/register', {

@@ -17,6 +17,16 @@ class Handler extends BaseHandler
 
     protected $url = 'https://api.sparkpost.com/api/v1/transmissions';
 
+    /*
+     * SparkPost US and EU are separate accounts, and an EU key works only on the EU
+     * host (developers.sparkpost.com/api). Anything but 'eu' - including every
+     * connection saved before this setting existed - keeps the US host.
+     */
+    protected $regionHosts = [
+        'us' => 'api.sparkpost.com',
+        'eu' => 'api.eu.sparkpost.com',
+    ];
+
     public function send()
     {   
         if ($this->preSend()) {
@@ -53,8 +63,27 @@ class Handler extends BaseHandler
             $body['content']['reply_to'] = $replyTo;
         }
 
+        /*
+         * SparkPost treats a transmission without this flag as marketing mail for
+         * unsubscribe and suppression purposes, and adds its own unsubscribe link.
+         * A connection saved before this setting existed has none, so it counts as
+         * transactional. An email with its own List-Unsubscribe (a newsletter)
+         * stays marketing either way.
+         */
+        if ($this->getSetting('mail_type') !== 'marketing' && !$this->hasListUnsubscribe()) {
+            $body['options']['transactional'] = true;
+        }
+
         if (!empty($this->getParam('attachments'))) {
-            $body['content']['attachments'] = $this->getAttachments();
+            if ($attachments = $this->getAttachments()) {
+                $body['content']['attachments'] = $attachments;
+            }
+
+            // SparkPost puts an inline image's name in its Content-ID header,
+            // so embedded images go in inline_images under their cid.
+            if ($inlineImages = $this->attachmentRows(true)) {
+                $body['content']['inline_images'] = $inlineImages;
+            }
         }
 
         $params = [
@@ -64,7 +93,7 @@ class Handler extends BaseHandler
 
         $params = array_merge($params, $this->getDefaultParams());
 
-        $response = wp_safe_remote_post($this->url, $params);
+        $response = wp_safe_remote_post($this->getUrl(), $params);
 
         if (is_wp_error($response)) {
             $returnResponse = new \WP_Error($response->get_error_code(), $response->get_error_message(), $response->get_error_messages());
@@ -88,6 +117,15 @@ class Handler extends BaseHandler
         $this->response = $returnResponse;
 
         return $this->handleResponse($this->response);
+    }
+
+    protected function getUrl()
+    {
+        $region = $this->getSetting('region');
+
+        return is_string($region) && isset($this->regionHosts[$region])
+            ? 'https://' . $this->regionHosts[$region] . '/api/v1/transmissions'
+            : $this->url;
     }
 
     public function setSettings($settings)
@@ -132,7 +170,9 @@ class Handler extends BaseHandler
         if ($replyTo = $this->getParam('headers.reply-to')) {
             $replyTo = reset($replyTo);
         
-            return $replyTo['email'];
+            return isset($replyTo['name'])
+                ? self::formatQuotedAddress($replyTo['email'], $replyTo['name'])
+                : $replyTo['email'];
         }
     }
 
@@ -166,38 +206,46 @@ class Handler extends BaseHandler
         return $address;
     }
 
+    /**
+     * The normal attachments; embedded images are sent separately (attachmentRows(true)).
+     *
+     * @return array
+     */
     protected function getAttachments()
+    {
+        return $this->attachmentRows(false);
+    }
+
+    /**
+     * @param bool $inline True for the embedded images, false for normal attachments.
+     * @return array
+     */
+    protected function attachmentRows($inline)
     {
         $data = [];
 
-        foreach ($this->getParam('attachments') as $attachment) {
-            $file = false;
-            $fileName = null;
-            $filetype = null;
+        $attachments = $this->getParam('attachments');
+        $contentIds = self::inlineContentIds($attachments);
 
-            try {
-                // Use secure file reading with path traversal protection
-                $file = $this->secureFileRead($attachment[0]);
-                $fileName = $this->getAttachmentName($attachment);
+        foreach ($attachments as $key => $attachment) {
+            $contentId = $contentIds[$key];
 
-                // Get MIME type from the validated real path
-                $realPath = realpath($attachment[0]);
-                $mimeType = mime_content_type($realPath);
-                $filetype = str_replace(';', '', trim($mimeType));
-            } catch (\Exception $e) {
-                // Log error and skip this attachment
-                $this->logAttachmentFailure('SparkPost', $e);
-                $file = false;
-            }
-
-            if ($file === false) {
+            if (($contentId !== '') !== $inline) {
                 continue;
             }
 
+            try {
+                $file = self::attachmentContent($attachment);
+            } catch (\Exception $e) {
+                $this->logAttachmentFailure('SparkPost', $e);
+                continue;
+            }
+
+            // SparkPost's attachment object is name, type and data (all required).
             $data[] = [
-                'name' => $fileName,
-                'type' => $filetype,
-                'content' => base64_encode($file)
+                'name' => $inline ? $contentId : self::attachmentName($attachment),
+                'type' => self::attachmentType($attachment),
+                'data' => base64_encode($file)
             ];
         }
 

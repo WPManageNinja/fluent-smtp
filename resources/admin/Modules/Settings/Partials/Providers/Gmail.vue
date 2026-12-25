@@ -2,8 +2,7 @@
     <div>
         <div v-if="connection_key && !connection.version" v-html="$t('__GCP_INTRO')" class="ff_smtp_warn">
         </div>
-        <h3 class="fs_config_title">{{ $t('Gmail / Google Workspace API Settings') }}</h3>
-        <p v-html="$t('__GCP_API_INST')"></p>
+        <h2 class="fs_config_title">{{ $t('Gmail / Google Workspace API Settings') }}</h2>
         
         <el-radio-group size="small" v-model="connection.key_store">
             <el-radio-button value="db">{{ $t('Store in Database') }}</el-radio-button>

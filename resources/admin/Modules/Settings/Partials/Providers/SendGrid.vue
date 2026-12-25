@@ -1,6 +1,6 @@
 <template>
     <div>
-        <h3 class="fs_config_title">{{ $t('SendGrid API Settings') }}</h3>
+        <h2 class="fs_config_title">{{ $t('SendGrid API Settings') }}</h2>
         <el-radio-group size="small" v-model="connection.key_store">
             <el-radio-button value="db">{{ $t('Store in Database') }}</el-radio-button>
             <el-radio-button value="wp_config">{{ $t('Store in wp-config.php') }}</el-radio-button>
@@ -42,11 +42,16 @@
             </el-form-item>
         </div>
 
-        <span class="small-help-text" style="display:block;margin-top:-10px">
-            {{ $t('Get an API key from SendGrid:') }}
-            <a target="_blank" href="https://app.sendgrid.com/settings/api_keys">{{ $t('Create API Key.') }}</a>
-            {{ $t('The key only needs Mail Send permission.') }}
-        </span>
+        <el-form-item>
+            <label for="sendgrid-region">{{ $t('API Region') }}</label>
+            <el-select id="sendgrid-region" v-model="connection.region">
+                <el-option value="global" :label="$t('Global (api.sendgrid.com)')" />
+                <el-option value="eu" :label="$t('EU (api.eu.sendgrid.com)')" />
+            </el-select>
+            <span class="small-help-text">
+                {{ $t('__SENDGRID_REGION_TIP') }}
+            </span>
+        </el-form-item>
     </div>
 </template>
 
@@ -77,6 +82,11 @@
             return {
                 // ...
             };
+        },
+        created() {
+            if (!this.connection.region) {
+                this.connection.region = 'global';
+            }
         }
     };
 </script>

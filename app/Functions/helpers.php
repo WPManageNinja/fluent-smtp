@@ -26,10 +26,13 @@ if (!function_exists('fluentMailManageCapability')) {
      * It is a single value on purpose, so a site cannot end up with a settings
      * screen that opens and an API that refuses, or the reverse.
      *
-     * The default is unchanged, so nothing differs on an ordinary installation.
-     * The filter exists for hosts and multi-tenant products where the people who
-     * administer email are deliberately not WordPress administrators — granting
-     * them `manage_options` to reach this screen would hand over the whole site.
+     * Give it only to people you trust as much as an administrator. Whoever has it
+     * can read the logged emails and choose the server that sends them, and one of
+     * those emails can be an administrator's password reset link.
+     *
+     * That is why a multisite network keeps it to its super admins: any site of the
+     * network can send the reset link of a super admin. To let the administrators of
+     * the single sites in, return `manage_options` from the filter.
      *
      * Note for anyone filtering this: `manage_options` does not imply a custom
      * capability, so a site administrator loses access unless the replacement is
@@ -37,12 +40,12 @@ if (!function_exists('fluentMailManageCapability')) {
      *
      * @since 2.3.0
      *
-     * @param string $capability Capability name. Default `manage_options`.
+     * @param string $capability Capability name. Default `manage_options`, on multisite `manage_network_options`.
      * @return string
      */
     function fluentMailManageCapability()
     {
-        return apply_filters('fluent_mail/manage_capability', 'manage_options');
+        return apply_filters('fluent_mail/manage_capability', is_multisite() ? 'manage_network_options' : 'manage_options');
     }
 }
 
@@ -136,7 +139,7 @@ if (!function_exists('fluentMailIsListedSenderEmail')) {
         if (!$settings) {
             return false;
         }
-        return !empty($settings['mappings'][$email]);
+        return !!\FluentMail\App\Models\Settings::findMappingKey(\FluentMail\Includes\Support\Arr::get($settings, 'mappings', []), $email);
     }
 }
 
@@ -224,8 +227,9 @@ if (!function_exists('fluentMailGetProvider')) {
 
         $connection = false;
 
-        if (isset($mappings[$fromEmail])) {
-            $connectionId = $mappings[$fromEmail];
+        $connectionId = \FluentMail\App\Models\Settings::findMappingKey($mappings, $fromEmail);
+
+        if ($connectionId) {
             $connections = $manager->getSettings('connections');
             if (isset($connections[$connectionId])) {
                 $connection = $connections[$connectionId]['provider_settings'];
@@ -241,7 +245,7 @@ if (!function_exists('fluentMailGetProvider')) {
 
         if ($connection) {
             $factory = fluentMail(Factory::class);
-            $driver = $factory->make($connection['provider']);
+            $driver = clone $factory->make($connection['provider']);
             $driver->setSettings($connection);
             $providers[$fromEmail] = $driver;
         } else {
@@ -263,11 +267,11 @@ if (!function_exists('fluentMailSesConnection')) {
     {
         static $drivers = [];
 
-        if (isset($drivers[$connection['sender_email']])) {
+        $region = SimpleEmailService::regionToHost($connection['region'] ?? null);
+
+        if ($region !== '' && isset($drivers[$connection['sender_email']])) {
             return $drivers[$connection['sender_email']];
         }
-
-        $region = SimpleEmailService::regionToHost($connection['region']);
 
         $ses = new SimpleEmailService(
             $connection['access_key'],
@@ -275,6 +279,10 @@ if (!function_exists('fluentMailSesConnection')) {
             $region,
             false
         );
+
+        if ($region === '') {
+            return $ses;
+        }
 
         $drivers[$connection['sender_email']] = $ses;
 
@@ -298,9 +306,16 @@ if (!function_exists('fluentMailSend')) {
      * `<img src="cid:0" alt="Logo">`
      * `<img src="cid:my-image" alt="Image">`
      *
-     * Note: embedded images are applied to the PHPMailer instance, so they work on
-     * SMTP connections. Providers that send over their own HTTP API build their
-     * payload separately and currently ignore embeds.
+     * Note: embedded images go out inline on SMTP, Amazon SES, Gmail, Outlook,
+     * SendGrid, Mailgun, Postmark, SparkPost, SMTP2GO, Cloudflare and toSend. Brevo and
+     * Elastic Email have no inline field, but embed an image whose file name is
+     * the HTML's cid (undocumented). Where the cid cannot be a file name, such as
+     * "abc@example.com", the handler gives the image a name like inline-1.png and
+     * edits the HTML in its request to match, for img tags with a quoted src;
+     * Brevo does this for every image whose cid is not already its file name.
+     * Mailgun and SMTP2GO name an inline part by its cid, so they do the same for
+     * such a cid, and send one they cannot rename as a normal attachment.
+     * PepiPost delivers an embedded image as a normal attachment.
      *
      * @since 6.9.0 The `$embeds` parameter was added, matching WP core.
      *
@@ -869,6 +884,7 @@ if (!function_exists('fluentMailGetSettings')) {
         $settings = get_option('fluentmail-settings');
 
         if (!$settings) {
+            $cachedSettings = null;
             return $defaults;
         }
 
@@ -958,6 +974,7 @@ if (!function_exists('fluentMailSetSettings')) {
         $hasSecretField = false;
 
         if (!empty($settings['use_encrypt'])) {
+            $stored = get_option('fluentmail-settings');
             $encryptedFields = \FluentMail\App\Services\SecretMasker::ENCRYPTED_FIELDS;
             if (!empty($settings['connections']) && is_array($settings['connections'])) {
                 foreach ($settings['connections'] as $key => $connection) {
@@ -970,6 +987,21 @@ if (!function_exists('fluentMailSetSettings')) {
                     }
 
                     foreach (array_keys($encryptedFields[$providerKey]) as $secretFieldKey) {
+                        /*
+                         * False is a secret that could not be decrypted, because the keys in
+                         * wp-config.php changed. Saving something else must not wipe it: the
+                         * keys may come back, and the admin still has to be told about it.
+                         */
+                        if (
+                            isset($connection['provider_settings'][$secretFieldKey]) &&
+                            $connection['provider_settings'][$secretFieldKey] === false &&
+                            !empty($stored['connections'][$key]['provider_settings'][$secretFieldKey])
+                        ) {
+                            $hasSecretField = true;
+                            $settings['connections'][$key]['provider_settings'][$secretFieldKey] = $stored['connections'][$key]['provider_settings'][$secretFieldKey];
+                            continue;
+                        }
+
                         if (empty($connection['provider_settings'][$secretFieldKey])) {
                             continue;
                         }
@@ -1000,6 +1032,48 @@ if (!function_exists('fluentMailSetSettings')) {
     }
 }
 
+if (!function_exists('fluentMailSaveConnection')) {
+    /**
+     * Saves a connection the way the "Save Connection Settings" button does: the fields are
+     * sanitized and validated, the connection is checked with the provider, and it is stored
+     * with the senders it may send as. For code that offers its own settings screen.
+     *
+     * Credentials are stored encrypted as usual. Pass them in plain text: a masked value
+     * from the admin screen is not resolved here.
+     *
+     * Example:
+     *     $key = fluentMailSaveConnection([
+     *         'provider'     => 'smtp',
+     *         'sender_email' => 'hello@example.com',
+     *         'sender_name'  => 'Example',
+     *         'host'         => 'smtp.example.com',
+     *         'port'         => '587',
+     *         'encryption'   => 'tls',
+     *         'auth'         => 'yes',
+     *         'username'     => 'hello@example.com',
+     *         'password'     => '...',
+     *     ]);
+     *
+     * @param array  $connection    The connection fields. 'provider' is a key from the providers
+     *                              config (smtp, ses, mailgun, sendgrid, postmark, ...); the other
+     *                              fields are that provider's settings form fields.
+     * @param string $connectionKey The key of the connection to replace; empty to add one.
+     * @return string|WP_Error The key the connection is stored under, or the reason it was not
+     *                         saved: code 'validation_failed' with the errors by field as data,
+     *                         else 'connection_failed' with the provider's message.
+     */
+    function fluentMailSaveConnection(array $connection, $connectionKey = '')
+    {
+        try {
+            return \FluentMail\App\Services\ConnectionSaver::save($connection, (string) $connectionKey);
+        } catch (\FluentMail\Includes\Support\ValidationException $e) {
+            return new \WP_Error('validation_failed', $e->getMessage(), $e->errors());
+        } catch (\Exception $e) {
+            return new \WP_Error('connection_failed', $e->getMessage());
+        }
+    }
+}
+
 if (!function_exists('fluentMailEncryptDecrypt')) {
     /**
      * Encrypts or decrypts a value using AES-256-CTR encryption.
@@ -1019,17 +1093,12 @@ if (!function_exists('fluentMailEncryptDecrypt')) {
             return $value;
         }
 
-        if (defined('FLUENTMAIL_ENCRYPT_SALT')) {
-            $salt = FLUENTMAIL_ENCRYPT_SALT;
-        } else {
-            $salt = (defined('LOGGED_IN_SALT') && '' !== LOGGED_IN_SALT) ? LOGGED_IN_SALT : 'this-is-a-fallback-salt-but-not-secure';
-        }
+        $wpKey = (defined('LOGGED_IN_KEY') && '' !== LOGGED_IN_KEY) ? LOGGED_IN_KEY : 'this-is-a-fallback-key-but-not-secure';
+        $wpSalt = (defined('LOGGED_IN_SALT') && '' !== LOGGED_IN_SALT) ? LOGGED_IN_SALT : 'this-is-a-fallback-salt-but-not-secure';
 
-        if (defined('FLUENTMAIL_ENCRYPT_KEY')) {
-            $key = FLUENTMAIL_ENCRYPT_KEY;
-        } else {
-            $key = (defined('LOGGED_IN_KEY') && '' !== LOGGED_IN_KEY) ? LOGGED_IN_KEY : 'this-is-a-fallback-key-but-not-secure';
-        }
+        $key = defined('FLUENTMAIL_ENCRYPT_KEY') ? FLUENTMAIL_ENCRYPT_KEY : $wpKey;
+        // An empty salt would leave nothing to check a decrypted value by.
+        $salt = defined('FLUENTMAIL_ENCRYPT_SALT') && '' !== FLUENTMAIL_ENCRYPT_SALT ? FLUENTMAIL_ENCRYPT_SALT : $wpSalt;
 
         if ($type == 'e') {
             $method = 'aes-256-ctr';
@@ -1055,12 +1124,15 @@ if (!function_exists('fluentMailEncryptDecrypt')) {
 
         $raw_value = substr($raw_value, $ivlen);
 
-        $newValue = openssl_decrypt($raw_value, $method, $key, 0, $iv);
-        if (!$newValue || substr($newValue, -strlen($salt)) !== $salt) {
-            return false;
+        // What was saved before one or both of FLUENTMAIL_ENCRYPT_* were added to wp-config.php has to stay readable.
+        foreach ([[$key, $salt], [$wpKey, $wpSalt], [$key, $wpSalt], [$wpKey, $salt]] as $pair) {
+            $newValue = openssl_decrypt($raw_value, $method, $pair[0], 0, $iv);
+            if ($newValue && substr($newValue, -strlen($pair[1])) === $pair[1]) {
+                return substr($newValue, 0, -strlen($pair[1]));
+            }
         }
 
-        return substr($newValue, 0, -strlen($salt));
+        return false;
     }
 }
 

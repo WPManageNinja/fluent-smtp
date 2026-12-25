@@ -1,9 +1,9 @@
 <template>
     <div v-loading="loading" class="fsm_chan_wrap">
         <!--
-            Rows rather than a table, the same shape the connections list uses. Four
+            Rows rather than a table, the same shape the connections list uses. A few
             channels with a name, a switch and two icon buttons is not tabular data - the
-            table spent three header cells saying Channel, Status and Actions above four
+            table spent three header cells saying Channel, Status and Actions above a few
             rows that could not be sorted, filtered or compared.
 
             A channel that has never been set up has nothing to switch on, so it offers

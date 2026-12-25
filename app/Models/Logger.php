@@ -5,6 +5,7 @@ namespace FluentMail\App\Models;
 use Exception;
 use InvalidArgumentException;
 use FluentMail\Includes\Support\Arr;
+use FluentMail\App\Services\Mailer\BaseHandler;
 
 class Logger extends Model
 {
@@ -33,8 +34,9 @@ class Logger extends Model
      * Columns log navigation may filter on. `filter_by` arrives from the
      * request and lands in the query as an identifier, which prepare() cannot
      * bind, so a value outside this list is dropped instead of interpolated.
-     * Every key is re-checked against it in buildWhere()'s loop, which is the
-     * one place an identifier is written into SQL.
+     * Every key is re-checked against it in buildWhere()'s loop. The only other
+     * identifiers buildWhere() writes are search columns, taken from
+     * $fillables and $searchables.
      */
     protected $filterables = [
         'status',
@@ -136,33 +138,24 @@ class Logger extends Model
             $where['created_at'] = $dateRange;
         }
 
-        if (isset($data['query']) && is_scalar($data['query']) && trim($data['query']) !== '') {
-            $query = trim($data['query']);
-            $columns = $this->searchables;
+        /*
+         * The search box, read exactly as get() reads it for the list: a
+         * `column:text` search of any fillable column, otherwise the text in
+         * any searchable column, always LIKE, and ANDed with the filters. The
+         * viewer's Prev and Next walk the list the search produced, so any
+         * other reading leaves them on rows the list did not show.
+         */
+        $hasSearch = !empty($data['query']) && is_scalar($data['query']);
+        $search = $hasSearch ? trim(sanitize_text_field($data['query'])) : '';
+        $searchColumns = $this->searchables;
 
-            /*
-             * The same reading get() gives the search box: `subject:invoice` is a
-             * search of that one column, not of every column for the literal text.
-             * The viewer's Prev and Next walk the list the search produced, so a
-             * column search that the list understood and the navigation did not
-             * left Next with nothing to land on.
-             */
-            if (strpos($query, ':')) {
-                $parts = explode(':', $query);
-                $column = array_shift($parts);
+        if ($hasSearch && strpos($search, ':')) {
+            $parts = explode(':', $search);
+            $column = array_shift($parts);
 
-                if (in_array($column, $this->filterables, true)) {
-                    $columns = [$column];
-                    $query = trim(implode(':', $parts));
-                }
-            }
-
-            foreach ($columns as $column) {
-                if (isset($where[$column])) {
-                    $where[$column] .= '|' . $query;
-                } else {
-                    $where[$column] = $query;
-                }
+            if (in_array($column, $this->fillables, true)) {
+                $searchColumns = [$column];
+                $search = trim(implode(':', $parts));
             }
         }
 
@@ -207,6 +200,15 @@ class Logger extends Model
 
         if ($orWhere) {
             $orWhere = 'AND (' . trim($orWhere, 'OR ') . ')';
+        }
+
+        if ($hasSearch) {
+            $searchOr = [];
+            foreach ($searchColumns as $column) {
+                $args[] = '%' . $this->db->esc_like($search) . '%';
+                $searchOr[] = "`{$column}` LIKE '%s'";
+            }
+            $orWhere .= ' AND (' . implode(' OR ', $searchOr) . ')';
         }
 
         $whereClause = implode(' ', [$whereClause, trim($andWhere), $orWhere]);
@@ -257,9 +259,127 @@ class Logger extends Model
              * HTML has to escape it at that point, as digest_email.php does.
              */
             $result[$key]['subject'] = wp_unslash($result[$key]['subject']);
+
+            // In the site's time, like created_at.
+            $extra = is_array($result[$key]['extra']) ? $result[$key]['extra'] : [];
+            // While a try is running, this is when it counts as interrupted.
+            $retryAt = empty($extra['auto_retry']['running']) ? (int) Arr::get($extra, 'retry_at') : 0;
+            $result[$key]['next_retry'] = $retryAt && $result[$key]['status'] === self::STATUS_FAILED ? get_date_from_gmt(gmdate('Y-m-d H:i:s', $retryAt)) : '';
+
+            if (array_key_exists('attachments', $result[$key])) {
+                $result[$key]['attachment_list'] = static::describeAttachments($result[$key]['attachments']);
+                $result[$key]['attachments'] = BaseHandler::attachmentsForLog($result[$key]['attachments']);
+            }
         }
 
         return $result;
+    }
+
+    /**
+     * Each logged attachment with whether a resend can include it.
+     *
+     * - `ok`: a file that is still readable where it was attached from.
+     * - `in_memory`: data the sending plugin built in memory (addStringAttachment(),
+     *   e.g. an invoice PDF). The log does not keep the data, so it cannot be resent.
+     * - `missing`: a file that has been deleted, moved or can no longer be read.
+     * - `unchecked`: a file whose state was not looked up ($checkFiles false).
+     *
+     * The log list and viewer do not check files: that is a few filesystem calls
+     * per attachment on every page load, slow on network storage, for a state
+     * that only matters when a resend is about to run. The resend actions ask
+     * for it through attachmentStatus() instead.
+     *
+     * @param mixed $attachments The unserialized `attachments` column.
+     * @param bool  $checkFiles  Look up whether each file can still be read.
+     * @return array[] [['name' => string, 'status' => string, 'inline' => bool, 'size' => int|null], ...]
+     */
+    public static function describeAttachments($attachments, $checkFiles = false)
+    {
+        if (!is_array($attachments)) {
+            return [];
+        }
+
+        $list = [];
+
+        foreach ($attachments as $attachment) {
+            $described = static::describeAttachment($attachment, $checkFiles);
+
+            if ($described) {
+                unset($described['record']);
+                $list[] = $described;
+            }
+        }
+
+        return $list;
+    }
+
+    /**
+     * A hash of what is in the logged attachments. The log only has their paths, and a
+     * plugin can write the next customer's invoice to the same path.
+     *
+     * @param mixed $attachments The `attachments` column, unserialized or not.
+     * @return string|null Empty for no attachments, null when one of them cannot be sent again.
+     */
+    public function hashAttachments($attachments)
+    {
+        $attachments = is_string($attachments) ? $this->unserialize($attachments) : $attachments;
+        $hashes = '';
+
+        foreach (is_array($attachments) ? $attachments : [] as $attachment) {
+            $described = static::describeAttachment($attachment);
+
+            if (!$described) {
+                continue;
+            }
+
+            $hash = $described['status'] === 'ok' ? md5_file($described['record'][0]) : false;
+
+            if (!$hash) {
+                return null;
+            }
+
+            $hashes .= $hash;
+        }
+
+        return $hashes ? md5($hashes) : '';
+    }
+
+    /**
+     * One logged attachment, normalized: its PHPMailer record and how it stands.
+     *
+     * @param mixed $attachment A PHPMailer record, or a bare path from very old rows.
+     * @param bool  $checkFiles Look up whether a file can still be read; otherwise its status is `unchecked`.
+     * @return array|null ['name', 'status', 'inline', 'size', 'record'], or null when the entry is not an attachment.
+     */
+    protected static function describeAttachment($attachment, $checkFiles = true)
+    {
+        if (is_string($attachment) && $attachment !== '') {
+            $attachment = [$attachment, basename($attachment), basename($attachment)];
+        }
+
+        if (!is_array($attachment)) {
+            return null;
+        }
+
+        $inMemory = !empty($attachment[5]);
+        $path = isset($attachment[0]) && is_string($attachment[0]) ? $attachment[0] : '';
+        $readable = !$inMemory && $checkFiles && BaseHandler::isReadableAttachmentPath($path);
+
+        if ($inMemory) {
+            $size = isset($attachment[8]) ? (int) $attachment[8] : (is_string($path) ? strlen($path) : null);
+            $status = 'in_memory';
+        } else {
+            $size = $readable ? (int) @filesize($path) : null;
+            $status = !$checkFiles ? 'unchecked' : ($readable ? 'ok' : 'missing');
+        }
+
+        return [
+            'name'   => (string) BaseHandler::attachmentName($attachment),
+            'status' => $status,
+            'inline' => isset($attachment[6]) && $attachment[6] === 'inline',
+            'size'   => $size,
+            'record' => $attachment,
+        ];
     }
 
     protected function maybeUnserialize(array $data)
@@ -371,11 +491,13 @@ class Logger extends Model
                 'created_at' => current_time('mysql')
             ]);
 
-            return $this->getDb()->table(FLUENT_MAIL_DB_PREFIX . 'email_logs')
+            $id = $this->getDb()->table(FLUENT_MAIL_DB_PREFIX . 'email_logs')
                 ->insert($data);
 
+            return is_numeric($id) ? (int) $id : 0;
         } catch (Exception $e) {
-            return $e;
+            fluentMailDebugLog('Failed to insert email log - ' . $e->getMessage());
+            return 0;
         }
     }
 
@@ -472,12 +594,53 @@ class Logger extends Model
         ];
     }
 
+    /**
+     * Whether a resend of each log can still include its attachments.
+     *
+     * Called by the resend actions just before they run, for the logs that have
+     * attachments, so the log list itself never touches the filesystem.
+     *
+     * @param int[] $ids At most 50 log ids; the rest are ignored.
+     * @return array Log id => describeAttachments() list, with files checked.
+     */
+    public function attachmentStatus(array $ids)
+    {
+        $ids = array_slice(array_values(array_unique(array_filter(array_map('intval', $ids)))), 0, 50);
+
+        if (!$ids) {
+            return [];
+        }
+
+        $placeholders = implode(',', array_fill(0, count($ids), '%d'));
+        $rows = $this->db->get_results($this->db->prepare(
+            "SELECT `id`, `attachments` FROM {$this->table} WHERE `id` IN ({$placeholders})",
+            $ids
+        ));
+
+        $statuses = [];
+
+        foreach ((array) $rows as $row) {
+            $statuses[(int) $row->id] = static::describeAttachments($this->unserialize($row->attachments), true);
+        }
+
+        return $statuses;
+    }
+
+    /**
+     * One log row, with `extra` and `response` unserialized.
+     *
+     * @param int $id
+     * @return array|null Null when no row has this id.
+     */
     public function find($id)
     {
-
         $row = $this->getDb()->table(FLUENT_MAIL_DB_PREFIX . 'email_logs')
             ->where('id', $id)
             ->first();
+
+        if (!$row) {
+            return null;
+        }
 
         $row->extra = $this->unserialize($row->extra);
 
@@ -486,32 +649,98 @@ class Logger extends Model
         return (array)$row;
     }
 
-    public function resendEmailFromLog($id, $type = 'retry', $recipients = [])
+    /**
+     * Send a logged email again.
+     *
+     * @param int    $id
+     * @param string $type       `retry`, `resend`, or `check_realtime` to keep a failed row failed when it fails again.
+     * @param array  $recipients Other recipients than the logged ones.
+     * @param string $from       Another sender than the logged one. For AutoRetry, which has taken the row.
+     * @param bool   $onlyFailed Refuse when it was sent in the meantime, for a page that still shows it as failed.
+     * @return array|null The row, with `resend_succeeded` and `skipped_attachments`. Null when it could not be updated.
+     */
+    public function resendEmailFromLog($id, $type = 'retry', $recipients = [], $from = '', $onlyFailed = false)
     {
         $email = $this->find($id);
+
+        // Deleted since the list was loaded (another admin, the log purge, Delete All).
+        if (!$email) {
+            throw new \Exception(esc_html__('This email log no longer exists.', 'fluent-smtp'), 404);
+        }
+
+        if ($onlyFailed && $email['status'] === self::STATUS_SENT) {
+            throw new \Exception(esc_html__('This email was sent in the meantime. Reload the log to see it.', 'fluent-smtp'), 409);
+        }
 
         $email['to']          = $this->normalizeLoggedRecipients($this->unserialize($email['to']));
         $email['headers']     = $this->unserialize($email['headers']);
         $email['attachments'] = $this->unserialize($email['attachments']);
         $email['extra']       = $this->unserialize($email['extra']);
 
-        // Convert PHPMailer attachment format to wp_mail format
+        if (is_array($email['extra']) && !empty($email['extra']['body_not_logged'])) {
+            throw new Exception(__("This email can't be resent because its content could not be saved in the log.", 'fluent-smtp'), 422);
+        }
+
+        if (!$from && $email['status'] === self::STATUS_FAILED && !empty($email['extra']['retry_at'])) {
+            $email['extra'] = $this->takeFromAutoRetry($id, $email['extra']);
+        }
+
+        /*
+         * Files still on disk go out again under their original name, and inline
+         * images with their original cid, through wp_mail()'s own arguments: an
+         * attachment keyed by its file name, and embeds keyed by cid. No hook is
+         * needed, so filters, pre_wp_mail transports and queue plugins see the
+         * same files the resend sends. In-memory attachments and files that are
+         * gone cannot be included; they are reported back so the admin is told.
+         */
+        $skippedAttachments = [];
         $wpMailAttachments = [];
-        if (!empty($email['attachments']) && is_array($email['attachments'])) {
-            foreach ($email['attachments'] as $attachment) {
-                if (is_array($attachment)) {
-                    // PHPMailer format: [path, filename, name, encoding, type, isString, disposition, cid]
-                    if (isset($attachment[0]) && is_string($attachment[0])) {
-                        $filePath = $attachment[0];
-                        if (file_exists($filePath) && is_readable($filePath)) {
-                            $wpMailAttachments[] = $filePath;
-                        }
-                    }
-                } elseif (is_string($attachment)) {
-                    if (file_exists($attachment) && is_readable($attachment)) {
-                        $wpMailAttachments[] = $attachment;
-                    }
-                }
+        $wpMailEmbeds = [];
+        $embedMeta = [];
+
+        // Another plugin's wp_mail() may not take $embeds (the sixth argument). Inline
+        // images then go out as ordinary attachments rather than being dropped.
+        $acceptsEmbeds = true;
+        try {
+            $wpMail = new \ReflectionFunction('wp_mail');
+            // A variadic wrapper (wp_mail(...$args)) forwards whatever it is given.
+            $acceptsEmbeds = $wpMail->isVariadic() || $wpMail->getNumberOfParameters() >= 6;
+        } catch (\ReflectionException $e) {
+            $acceptsEmbeds = true;
+        }
+
+        foreach ((is_array($email['attachments']) ? $email['attachments'] : []) as $attachment) {
+            $described = static::describeAttachment($attachment);
+
+            if (!$described) {
+                continue;
+            }
+
+            if ($described['status'] !== 'ok') {
+                $skippedAttachments[] = ['name' => $described['name'], 'status' => $described['status']];
+                continue;
+            }
+
+            $path = $described['record'][0];
+            $cid = isset($described['record'][7]) ? (string) $described['record'][7] : '';
+
+            if ($acceptsEmbeds && $described['inline'] && $cid !== '' && !isset($wpMailEmbeds[$cid])) {
+                $wpMailEmbeds[$cid] = $path;
+                $embedMeta[$cid] = [
+                    'path' => $path,
+                    'name' => $described['name'],
+                    'type' => isset($described['record'][4]) ? (string) $described['record'][4] : '',
+                ];
+                continue;
+            }
+
+            // A name that is already used, or one PHP would turn into an integer key,
+            // cannot be a key; that file goes out under its own file name instead.
+            $name = $described['name'];
+            if ($name === '' || isset($wpMailAttachments[$name]) || (string) (int) $name === $name) {
+                $wpMailAttachments[] = $path;
+            } else {
+                $wpMailAttachments[$name] = $path;
             }
         }
 
@@ -554,8 +783,26 @@ class Logger extends Model
             }
         }
 
+        /*
+         * Custom headers stored at send time. A resend to other recipients carries
+         * none, as with Cc and Bcc, so the original recipient's unsubscribe link
+         * does not reach them. Headers the lines above already rebuild are not
+         * repeated, and Message-ID and Date are left out: a resend is a new message.
+         */
+        $notReplayed = ['from', 'cc', 'bcc', 'reply-to', 'content-type', 'message-id', 'date'];
+        $storedHeaders = (!$hasCustomRecipients && isset($email['extra']['custom_headers']))
+            ? (array) $email['extra']['custom_headers']
+            : [];
+
+        foreach ($storedHeaders as $header) {
+            if (!isset($header['key'], $header['value']) || in_array(strtolower(trim($header['key'])), $notReplayed, true)) {
+                continue;
+            }
+            $headers[] = $header['key'] . ': ' . $header['value'];
+        }
+
         $headers = array_merge($headers, [
-            'From: ' . $email['from']
+            'From: ' . ($from ?: $email['from'])
         ]);
 
         if ($hasCustomRecipients) {
@@ -581,19 +828,38 @@ class Logger extends Model
         }
 
         try {
-            if (!defined('FLUENTMAIL_LOG_OFF')) {
-                define('FLUENTMAIL_LOG_OFF', true);
-            }
-
             $startedAt = microtime(true);
 
-            $result = wp_mail(
-                $to,
-                $email['subject'],
-                $email['body'],
-                $headers,
-                $wpMailAttachments  // Use the converted attachment format
-            );
+            // wp_mail() names an embed after its path and detects its type; give the
+            // resend's own embeds (same path and cid) their logged name and type.
+            $embedArgs = function ($args) use ($embedMeta) {
+                $cid = isset($args['cid']) ? (string) $args['cid'] : '';
+                if (isset($embedMeta[$cid]) && isset($args['path']) && $args['path'] === $embedMeta[$cid]['path']) {
+                    $args['name'] = $embedMeta[$cid]['name'];
+                    if ($embedMeta[$cid]['type'] !== '') {
+                        $args['type'] = $embedMeta[$cid]['type'];
+                    }
+                }
+                return $args;
+            };
+
+            add_filter('wp_mail_embed_args', $embedArgs);
+
+            try {
+                // Only for this email: the same process can still send others, such as a cron run.
+                $result = BaseHandler::withoutLogging(function () use ($to, $email, $headers, $wpMailAttachments, $wpMailEmbeds) {
+                    return wp_mail(
+                        $to,
+                        $email['subject'],
+                        $email['body'],
+                        $headers,
+                        $wpMailAttachments,
+                        $wpMailEmbeds
+                    );
+                });
+            } finally {
+                remove_filter('wp_mail_embed_args', $embedArgs);
+            }
 
             $durationMs = round((microtime(true) - $startedAt) * 1000, 1);
 
@@ -602,8 +868,13 @@ class Logger extends Model
                 'updated_at' => current_time('mysql'),
             ];
 
-            if (!$result && $type == 'check_realtime' && $email['status'] == 'failed') {
+            // A plugin that stops the email (pre_wp_mail) gives no error, only this result.
+            if (!$result && $email['status'] == 'failed') {
                 $updateData['status'] = 'failed';
+            }
+
+            if ($result && $from) {
+                $updateData['from'] = $from;
             }
 
             if ($type == 'resend') {
@@ -621,6 +892,10 @@ class Logger extends Model
                 $email['headers']     = $this->unserialize($email['headers']);
                 $email['attachments'] = $this->unserialize($email['attachments']);
                 $email['extra']       = $this->unserialize($email['extra']);
+                $email['attachment_list']     = static::describeAttachments($email['attachments']);
+                $email['attachments']         = BaseHandler::attachmentsForLog($email['attachments']);
+                $email['skipped_attachments'] = $skippedAttachments;
+                $email['resend_succeeded']    = (bool) $result;
                 return $email;
             }
         } catch (\PHPMailer\PHPMailer\Exception $e) {
@@ -683,6 +958,97 @@ class Logger extends Model
     public function updateLog($data, $where)
     {
         return $this->db->update($this->table, $data, $where);
+    }
+
+    /**
+     * End the automatic retries of an email that is about to be sent by hand, so it does not go out twice.
+     *
+     * @param int   $id
+     * @param array $extra
+     * @return array The new `extra`.
+     * @throws \Exception When an automatic retry is sending it at this moment.
+     */
+    protected function takeFromAutoRetry($id, $extra)
+    {
+        $isSending = !empty($extra['auto_retry']['running']) && $extra['retry_at'] > time();
+        $new = $extra;
+        unset($new['retry_at'], $new['auto_retry']['running']);
+
+        if ($isSending || !$this->replaceExtra($id, $extra, $new)) {
+            throw new \Exception(esc_html__('FluentSMTP is trying this email again at this moment. Check the log again in a minute.', 'fluent-smtp'), 409);
+        }
+
+        return $new;
+    }
+
+    /**
+     * Change `extra` of a failed email, unless another process changed the row since it was read.
+     *
+     * @param int   $id
+     * @param array $old As find() returned it.
+     * @param array $new
+     * @return bool
+     */
+    public function replaceExtra($id, array $old, array $new)
+    {
+        $stored = $this->db->get_var($this->db->prepare("SELECT `extra` FROM {$this->table} WHERE `id` = %d", $id));
+
+        // Compared as values: the text of a float depends on a PHP setting, which can differ between the web server and cron.
+        if (!is_string($stored) || serialize($this->unserialize($stored)) !== serialize($old)) {
+            return false;
+        }
+
+        return 1 === $this->db->query($this->db->prepare(
+            "UPDATE {$this->table} SET `extra` = %s, `updated_at` = %s WHERE `id` = %d AND `status` = %s AND `extra` = %s",
+            serialize($new),
+            current_time('mysql'),
+            $id,
+            self::STATUS_FAILED,
+            $stored
+        ));
+    }
+
+    /**
+     * Failed emails that wait for an automatic retry, oldest first. @see \FluentMail\App\Services\AutoRetry
+     *
+     * @param int $afterId Rows after this ID. For the next page: the last ID of this one.
+     * @param int $limit
+     * @return array<int, int>|null Row ID => when its next try is due. Null when the log could not be read.
+     */
+    public function waitingForRetry($afterId = 0, $limit = 200)
+    {
+        $rows = (array) $this->db->get_results($this->db->prepare(
+            "SELECT `id`, `extra` FROM {$this->table} WHERE `id` > %d AND `status` = %s AND `extra` LIKE %s ORDER BY `id` ASC LIMIT %d",
+            $afterId,
+            self::STATUS_FAILED,
+            // With its type, because a logged header can hold the word.
+            '%' . $this->db->esc_like('s:8:"retry_at";i:') . '%',
+            $limit
+        ), ARRAY_A);
+
+        if ($this->db->last_error) {
+            return null;
+        }
+
+        $waiting = [];
+
+        foreach ($rows as $row) {
+            $waiting[(int) $row['id']] = (int) Arr::get((array) $this->unserialize($row['extra']), 'retry_at');
+        }
+
+        return array_filter($waiting);
+    }
+
+    /**
+     * @param int $time
+     * @return int 0 when every email was logged after this time.
+     */
+    public function newestIdBefore($time)
+    {
+        return (int) $this->db->get_var($this->db->prepare(
+            "SELECT `id` FROM {$this->table} WHERE `created_at` < %s ORDER BY `id` DESC LIMIT 1",
+            get_date_from_gmt(gmdate('Y-m-d H:i:s', $time))
+        ));
     }
 
     public function getStats()

@@ -31,7 +31,7 @@
                                     size="small"
                                     type="primary"
                                     icon="FsmIconRefresh"
-                                    @click="handleRetry(log, 'retry')"
+                                    @click="handleRetryClick(log)"
                                     :plain="true"
                                     :loading="retrying"
                                     v-if="log.status == 'failed'"
@@ -49,6 +49,14 @@
                                 </el-button>
                             </span>
                         </div>
+                    </li>
+                    <li v-if="log.status == 'failed' && log.next_retry">
+                        <div class="item_header">{{ $t('Next Automatic Retry') }}:</div>
+                        <div class="item_content">{{ $dateFormat(log.next_retry, 'DD MMM YYYY LT') }}</div>
+                    </li>
+                    <li v-if="automaticRetries">
+                        <div class="item_header">{{ $t('Automatic Retries') }}:</div>
+                        <div class="item_content">{{ automaticRetries }}</div>
                     </li>
                     <li>
                         <div class="item_header">{{ $t('Date') }}:</div>
@@ -117,6 +125,7 @@
                 <div v-if="failureReason" class="fss_log_failure">
                     <strong>{{ $t('Why it failed') }}</strong>
                     <p>{{ failureReason }}</p>
+                    <p v-if="log.response.hint">{{ log.response.hint }}</p>
                 </div>
 
                 <el-collapse v-model="activeName" style="margin-top:10px;">
@@ -149,16 +158,29 @@
                     <el-collapse-item name="attachments">
                         <template #title>
                             <strong style="color:var(--fsm-text-mid)">
-                                {{ $t('Attachments') }} ({{ getAttachments(log).length }})
+                                {{ $t('Attachments') }} ({{ attachments.length }})
                             </strong>
                         </template>
                         <hr class="log-border">
                         <div
-                            v-for="(attachment, key) in getAttachments(log)"
+                            v-for="(attachment, key) in attachments"
                             :key="key"
+                            class="fsm_log_attachment"
                             style="margin:5px 0 10px 0;"
                         >
-                            ({{ key + 1 }}) {{ getAttachmentName(attachment) }}
+                            ({{ key + 1 }}) {{ attachment.name }}
+                            <span v-if="attachment.inline" style="color:var(--fsm-text-light);">({{ $t('inline') }})</span>
+                            <el-tag
+                                v-if="attachmentStatusLabel(attachment)"
+                                size="small"
+                                type="warning"
+                                style="margin-left:6px;"
+                            >{{ attachmentStatusLabel(attachment) }}</el-tag>
+                            <div
+                                v-if="attachmentStatusReason(attachment)"
+                                class="small-help-text"
+                                style="margin:2px 0 0 22px;"
+                            >{{ attachmentStatusReason(attachment) }}</div>
                         </div>
                     </el-collapse-item>
                 </el-collapse>
@@ -202,6 +224,14 @@
 import EmailbodyContainer from './EmailbodyContainer';
 import {isPlainTextLog} from './bodyFormat';
 import ResendDialog from './ResendDialog';
+import {
+    attachmentList,
+    attachmentStatusLabel,
+    attachmentStatusReason,
+    confirmResendWithoutAttachments,
+    loadAttachmentStatus,
+    notifyResendResult
+} from './attachmentStatus';
 
 export default {
     name: 'LogViewer',
@@ -267,30 +297,12 @@ export default {
                 this.loading = false;
             });
         },
-        getAttachments(log) {
-            if (!log) return [];
-            if (!log.attachments) return [];
-            if (!Array.isArray(log.attachments)) {
-                return [log.attachments];
-            }
-            const attachments = [];
-
-            log.attachments.forEach((attachment, key) => {
-                attachments[key] = attachment;
-            });
-            return attachments;
-        },
         closed() {
             this.next = true;
             this.prev = true;
             this.activeName = 'email_body'
         },
-        getAttachmentName(name) {
-            if (!name || !name[0]) return;
-            name = name[0].replace(/\\/g, '/');
-            return name.split('/').pop();
-        },
-        handleRetry(log, type, recipients = null) {
+        handleRetry(log, type, recipients = null, target = null) {
             this.retrying = true;
 
             const payload = {
@@ -302,6 +314,10 @@ export default {
                 payload.recipients = recipients;
             }
 
+            if (target) {
+                payload.target = target;
+            }
+
             return this.$post('logs/retry', payload).then(res => {
                 this.logViewerProps.retries = res.data.email.retries;
                 this.logViewerProps.log.status = res.data.email.status;
@@ -309,25 +325,44 @@ export default {
                 this.logViewerProps.log.resent_count = res.data.email.resent_count;
                 // Carries the resend trail, so the history renders without a reload.
                 this.logViewerProps.log.extra = res.data.email.extra;
-                this.$notify.success({
-                    offset: 19,
-                    title: this.$t('Done'),
-                    message: res.data.message
-                });
+                if (res.data.email.attachment_list) {
+                    this.logViewerProps.log.attachment_list = res.data.email.attachment_list;
+                }
+                notifyResendResult(this, res);
             }).fail(error => {
                 this.$notify.error({
                     offset: 19,
                     title: this.$t('Error'),
                     message: this.$errorMessage(error)
                 });
+                // Trying it by hand ends the automatic retries, once the server got that far.
+                if (error.responseJSON?.data?.next_retry === '') {
+                    this.logViewerProps.log.next_retry = '';
+                }
             }).always(() => {
                 this.retrying = false;
             });
         },
+        handleRetryClick(log) {
+            confirmResendWithoutAttachments(this, log)
+                .then(() => this.handleRetry(log, 'retry'))
+                .catch(() => {});
+        },
+        attachmentStatusLabel(attachment) {
+            return attachmentStatusLabel(attachment, this);
+        },
+        attachmentStatusReason(attachment) {
+            return attachmentStatusReason(attachment, this);
+        },
         handleResendClick() {
-            this.resendDialog.log = this.log;
-            this.resendDialog.resending = false;
-            this.resendDialog.visible = true;
+            const log = this.log;
+            // The dialog lists the attachments a resend can't include; ask the
+            // server now, since the log list does not check files.
+            loadAttachmentStatus(this, [log]).then(() => {
+                this.resendDialog.log = log;
+                this.resendDialog.resending = false;
+                this.resendDialog.visible = true;
+            });
         },
         handleResendConfirm(payload) {
             const log = this.resendDialog.log;
@@ -335,10 +370,10 @@ export default {
                 return;
             }
 
-            const recipients = payload.target === 'original' ? null : payload.recipients;
+            const recipients = payload.target === 'custom' ? payload.recipients : null;
 
             this.resendDialog.resending = true;
-            this.handleRetry(log, 'resend', recipients).always(() => {
+            this.handleRetry(log, 'resend', recipients, payload.target).always(() => {
                 this.resendDialog.resending = false;
                 this.resendDialog.visible = false;
             });
@@ -431,6 +466,9 @@ export default {
                 this.logViewerProps.log = log;
             }
         },
+        attachments() {
+            return attachmentList(this.log);
+        },
         // Newest first. Rendered as text, never v-html: the original
         // recipients carry a display name that whoever sent the email chose.
         resendHistory() {
@@ -447,6 +485,12 @@ export default {
                 ms: this.formatSendTime(record.ms),
                 to: Array.isArray(record.to) ? record.to.join(', ') : String(record.to || '')
             })).reverse();
+        },
+        // How many tries were made, 0 when the email was never tried again.
+        automaticRetries() {
+            const state = this.log && this.log.extra ? this.log.extra.auto_retry : null;
+
+            return state ? Number(state.tries) || 0 : 0;
         },
         sendTime() {
             return this.formatSendTime(this.log && this.log.extra ? this.log.extra.send_time_ms : null);
