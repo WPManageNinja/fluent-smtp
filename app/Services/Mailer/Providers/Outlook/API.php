@@ -102,7 +102,9 @@ class API
 
         $fluentClient = new \FluentMail\Includes\OAuth2Provider($this->getConfig());
 
-        return $fluentClient->getAuthorizationUrl();
+        // Without this, Microsoft can reuse the account the browser is already
+        // signed in to, and a second mailbox gets the first one's token.
+        return $fluentClient->getAuthorizationUrl(['prompt' => 'select_account']);
 
     }
 

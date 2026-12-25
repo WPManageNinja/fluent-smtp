@@ -37,6 +37,7 @@ $app->post('settings/telegram/disconnect', 'TelegramController@disconnect');
  * Slack Routes
  */
 $app->post('settings/slack/register', 'SlackController@registerSite');
+$app->post('settings/slack/webhook', 'SlackController@saveWebhook');
 $app->post('settings/slack/send-test', 'SlackController@sendTestMessage');
 $app->post('settings/slack/disconnect', 'SlackController@disconnect');
 
@@ -53,6 +54,20 @@ $app->post('settings/discord/disconnect', 'DiscordController@disconnect');
 $app->post('settings/pushover/register', 'PushoverController@registerSite');
 $app->post('settings/pushover/send-test', 'PushoverController@sendTestMessage');
 $app->post('settings/pushover/disconnect', 'PushoverController@disconnect');
+
+/*
+ * Microsoft Teams Routes
+ */
+$app->post('settings/teams/register', 'TeamsController@registerSite');
+$app->post('settings/teams/send-test', 'TeamsController@sendTestMessage');
+$app->post('settings/teams/disconnect', 'TeamsController@disconnect');
+
+/*
+ * Webhook Routes
+ */
+$app->post('settings/webhook/register', 'WebhookController@registerSite');
+$app->post('settings/webhook/send-test', 'WebhookController@sendTestMessage');
+$app->post('settings/webhook/disconnect', 'WebhookController@disconnect');
 
 
 

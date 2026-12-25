@@ -1536,6 +1536,13 @@ a.fsm_tile:hover {
 /* ------------------------------------------------------------ log actions */
 
 /* One group, right-aligned, with the same 6px between buttons as every other row. */
+/* Under the Failed chip, so the reader leaves the email alone. */
+.fsm_log_next_retry {
+    @apply block text-xs text-ink-light;
+
+    margin-top: 2px;
+}
+
 .fsm_log_actions {
     @apply flex items-center justify-end;
 
@@ -1577,6 +1584,11 @@ a.fsm_tile:hover {
         gap: 12px;
         padding-top: 16px;
         padding-bottom: 12px;
+    }
+
+    .fsm_test_sender_notice {
+        margin: 15px 0;
+        text-align: left;
     }
 
     /* Says why the button above it cannot be pressed, so it sits beside it. */

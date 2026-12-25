@@ -82,7 +82,7 @@ return function () {
 
     FsmtpTest::case('SMTP2GO: the log row keeps the original HTML, which a resend uses', function () use ($send, $image) {
         if (defined('FLUENTMAIL_LOG_OFF')) {
-            FsmtpTest::skip('an earlier resend in this process turned logging off (FLUENTMAIL_LOG_OFF)');
+            FsmtpTest::skip('logging is turned off in this process (FLUENTMAIL_LOG_OFF)');
             return;
         }
 

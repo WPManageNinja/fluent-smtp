@@ -4,6 +4,7 @@ namespace FluentMail\App\Services;
 
 use FluentMail\App\Models\Logger;
 use FluentMail\App\Models\Settings;
+use FluentMail\App\Services\Mailer\BaseHandler;
 use FluentMail\Includes\Support\Arr;
 
 /**
@@ -60,7 +61,7 @@ class CliHandler
         // wp_mail() reports a delivery failure through this action rather than
         // its return value, so the reason has to be caught as it goes past.
         add_action('wp_mail_failed', function ($wpError) use (&$error) {
-            $error = $wpError->get_error_message();
+            $error = trim($wpError->get_error_message() . "\n" . BaseHandler::lastHint());
         });
 
         $settings = new Settings();
@@ -75,6 +76,10 @@ class CliHandler
         }
 
         $seconds = round(microtime(true) - $startedAt, 3);
+
+        if ($notice = $settings->testSenderNotice($data['from'])) {
+            \WP_CLI::warning($notice);
+        }
 
         if ($error) {
             \WP_CLI::error(sprintf(/* translators: 1: seconds elapsed, 2: error message */ __('Sending failed after %1$ss: %2$s', 'fluent-smtp'), $seconds, $error));

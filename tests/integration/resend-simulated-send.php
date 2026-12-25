@@ -65,7 +65,7 @@ return function () {
     };
 
     /* Resend a logged row (simulation stays on, so it reaches the Simulator); return what PHPMailer was given. */
-    $resend = function ($table, $id) {
+    $resend = function ($table, $id, $from = '') {
         $seen = null;
         $listener = function ($phpmailer) use (&$seen) {
             $seen = [
@@ -85,7 +85,7 @@ return function () {
         add_action('phpmailer_init', $listener, PHP_INT_MAX);
         add_filter('query', $redirect, PHP_INT_MAX);
         try {
-            FsmtpFactory::loggerForTable($table)->resendEmailFromLog($id, 'resend');
+            FsmtpFactory::loggerForTable($table)->resendEmailFromLog($id, 'resend', [], $from);
         } finally {
             remove_filter('query', $redirect, PHP_INT_MAX);
             remove_action('phpmailer_init', $listener, PHP_INT_MAX);
@@ -153,6 +153,28 @@ return function () {
         }
     });
 
+    FsmtpTest::case('a resend with another sender uses its name exactly, and logs that sender unquoted', function () use ($simulate, $resend) {
+        FsmtpTest::assertMailSimulationActive();
+        global $wpdb;
+
+        foreach (['Suite Other', '"Smith, Jr."', 'Sales <West>'] as $name) {
+            $table = FsmtpFactory::emailLogTable();
+            $id = $simulate($table)['id'];
+            $from = $name . ' <other@example.test>';
+            $seen = $resend($table, $id, $from);
+
+            FsmtpTest::assertSame('other@example.test', $seen['from'], $name . ': From');
+            FsmtpTest::assertSame($name, $seen['from-name'], $name . ': From name');
+            FsmtpTest::assertSame($from, $wpdb->get_var($wpdb->prepare("SELECT `from` FROM `{$table}` WHERE id = %d", $id)), $name . ': logged From');
+        }
+
+        // Without another sender, the logged one stays as it is.
+        $table = FsmtpFactory::emailLogTable();
+        $row = $simulate($table, 'Doe, John');
+        $resend($table, $row['id']);
+        FsmtpTest::assertSame($row['from'], $wpdb->get_var($wpdb->prepare("SELECT `from` FROM `{$table}` WHERE id = %d", $row['id'])), 'logged From after a plain resend');
+    });
+
     FsmtpTest::case('the subject is logged and resent as sent, angle brackets and ampersands included', function () use ($simulate, $resend) {
         FsmtpTest::assertMailSimulationActive();
 
@@ -205,6 +227,6 @@ return function () {
             }
         }
 
-        FsmtpTest::assert(strpos($text, 'Order &lt;123&gt; &amp; &lt;https://example.test|click&gt; &lt;kept&gt;') !== false, 'escaped subject in: ' . $text);
+        FsmtpTest::assert(strpos($text, 'Order &lt;123&gt; &amp; &lt;https://example.test|click&gt; &amp;lt;kept&amp;gt;') !== false, 'escaped subject in: ' . $text);
     });
 };

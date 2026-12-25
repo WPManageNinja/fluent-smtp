@@ -23,8 +23,8 @@ class DiscordController extends Controller
         }
 
         // validate the webhook URL
-        $webhookUrl = Arr::get($formData, 'webhook_url');
-        if (!filter_var($webhookUrl, FILTER_VALIDATE_URL)) {
+        $webhookUrl = sanitize_url(trim((string) Arr::get($formData, 'webhook_url')));
+        if (!NotificationHelper::isAllowedWebhook($webhookUrl)) {
             return $this->sendError([
                 'message' => __('Please provide a valid webhook URL.', 'fluent-smtp')
             ], 422);
@@ -39,7 +39,7 @@ class DiscordController extends Controller
         NotificationHelper::updateChannelSettings('discord', [
             'status'       => 'yes',
             'channel_name' => sanitize_text_field(Arr::get($formData, 'channel_name')),
-            'webhook_url'  => sanitize_url(Arr::get($formData, 'webhook_url')),
+            'webhook_url'  => $webhookUrl,
         ]);
 
         return $this->sendSuccess([
@@ -62,7 +62,7 @@ class DiscordController extends Controller
 
         $message = NotificationHelper::getTestMessage();
 
-        $result = NotificationHelper::sendDiscordMessage($message, Arr::get($settings, 'discord.webhook_url'));
+        $result = NotificationHelper::sendDiscordMessage($message, Arr::get($settings, 'discord.webhook_url'), true);
 
         if (is_wp_error($result)) {
             return $this->sendError([

@@ -47,6 +47,15 @@ class Handler extends BaseHandler
         return $this->phpMailer->From;
     }
 
+    /*
+     * The test screen compares this with the sender the admin picked. A
+     * simulated send goes through no connection, so there is none to compare.
+     */
+    public function getSenderEmailFor($phpMailer)
+    {
+        return '';
+    }
+
     protected function getExtraParams()
     {
         $extra = parent::getExtraParams();

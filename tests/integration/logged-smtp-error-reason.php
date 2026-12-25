@@ -10,9 +10,6 @@ return function () {
      * the log row. Each case starts tests/fixtures/fake-smtp.php, which
      * refuses at one stage, and sends through the real SMTP handler on the
      * global PHPMailer, the object a bulk session tracks.
-     *
-     * Named to sort before the resend tests: a resend defines
-     * FLUENTMAIL_LOG_OFF, after which no log row is written in this process.
      */
     FsmtpTest::requirePhpMailer();
     $originalMailer = isset($GLOBALS['phpmailer']) ? $GLOBALS['phpmailer'] : null;
@@ -897,6 +894,202 @@ return function () {
             restore_error_handler();
             mt_srand();
         }
+    });
+
+    // The real waits are 15 and 45 seconds, then PHPMailer's 300; these keep the suite fast.
+    $impatientMailer = function ($timelimit = 2) {
+        $mailer = new \PHPMailer\PHPMailer\PHPMailer(true);
+        $smtp = new class extends ServerReplies {
+            const CONNECT_TIMEOUT = 2;
+            const GREETING_TIMEOUT = 2;
+        };
+        $smtp->Timelimit = $timelimit;
+        $mailer->setSMTPInstance($smtp);
+        return $mailer;
+    };
+
+    foreach ([
+        'greeting' => [],
+        'ehlo'     => [],
+        'auth'     => ['auth' => 'yes', 'username' => 'probe-user', 'password' => 'probe-password'],
+        'rcpt'     => [],
+    ] as $stage => $settings) {
+        FsmtpTest::case('a server that goes silent (' . $stage . ') is given up after one wait, with that as the reason', function () use ($start, $stop, $send, $impatientMailer, $stage, $settings) {
+            $server = $start('custom', '', ['FAKE_SMTP_AT' => $stage, 'FAKE_SMTP_REPLY' => '']);
+            $startedAt = microtime(true);
+            try {
+                $result = $send(array_merge(['port' => $server['port']], $settings), $impatientMailer());
+            } finally {
+                $elapsed = microtime(true) - $startedAt;
+                $stop($server);
+            }
+            FsmtpTest::assert(' The server did not reply within 2 seconds.' === substr((string) $result['message'], -43), 'thrown: ' . $result['message']);
+            FsmtpTest::assertSame('failed', $result['status'], 'log status');
+            FsmtpTest::assert($elapsed < 3.9, 'waited more than once: ' . round($elapsed, 1) . 's');
+        });
+    }
+
+    foreach (['ehlo' => '250 mail.example.test', 'rcpt' => '250 2.1.5 Ok', 'eod' => '250 2.0.0 Ok: queued as FAKE1'] as $stage => $line) {
+        FsmtpTest::case('a server that has greeted may be slow (' . $stage . '), as before', function () use ($start, $stop, $send, $impatientMailer, $stage, $line) {
+            $server = $start('custom', '', ['FAKE_SMTP_AT' => $stage, 'FAKE_SMTP_DELAY' => '4', 'FAKE_SMTP_REPLY' => base64_encode($line)]);
+            try {
+                $result = $send(['port' => $server['port']], $impatientMailer(300));
+            } finally {
+                $stop($server);
+            }
+            FsmtpTest::assertSame(null, $result['message'], 'no failure');
+            FsmtpTest::assertSame('sent', $result['status'], 'log status');
+        });
+    }
+
+    FsmtpTest::case('a message that the server never confirmed is not called safe to send again', function () use ($start, $stop, $send, $impatientMailer) {
+        $server = $start('custom', '', ['FAKE_SMTP_AT' => 'eod', 'FAKE_SMTP_REPLY' => '']);
+        try {
+            $result = $send(['port' => $server['port']], $impatientMailer(1));
+        } finally {
+            $stop($server);
+        }
+        FsmtpTest::assertSame('failed', $result['status'], 'log status');
+        FsmtpTest::assert(false !== strpos($result['smtp']->hint(false), 'may have been delivered'), 'hint: ' . $result['smtp']->hint(false));
+    });
+
+    FsmtpTest::case('hint: one recipient refused for now and the others delivered does not say to send it again', function () use ($start, $stop, $send) {
+        $server = $start('busy');
+        try {
+            $result = $send(['port' => $server['port']], null, ['second@example.test']);
+        } finally {
+            $stop($server);
+        }
+        FsmtpTest::assertSame('failed', $result['status'], 'log status');
+        FsmtpTest::assert(false !== strpos($result['response']['hint'] ?? '', 'The others got the email'), 'hint: ' . ($result['response']['hint'] ?? ''));
+    });
+
+    FsmtpTest::case('an unanswered QUIT neither fails a sent email nor hides why another one failed', function () use ($start, $stop, $send, $impatientMailer) {
+        $server = $start('custom', '', ['FAKE_SMTP_AT' => 'quit', 'FAKE_SMTP_REPLY' => '']);
+        try {
+            $sent = $send(['port' => $server['port']], $impatientMailer());
+            // This server does not offer STARTTLS, so asking for TLS is refused.
+            $refused = $send(['port' => $server['port'], 'encryption' => 'tls'], $impatientMailer());
+        } finally {
+            $stop($server);
+        }
+        FsmtpTest::assertSame([null, 'sent'], [$sent['message'], $sent['status']], 'sent email');
+        FsmtpTest::assertSame('failed', $refused['status'], 'refused email');
+        FsmtpTest::assert(false !== strpos($refused['message'], 'command not recognized'), 'the refusal is the reason: ' . $refused['message']);
+        FsmtpTest::assertSame(false, strpos($refused['message'], 'did not reply'), 'QUIT is not the reason: ' . $refused['message']);
+    });
+
+    foreach ([
+        'PHPMailer\'s default'  => [300, 15, 45],
+        'a longer site Timeout'  => [60, 60, 60],
+        'a shorter site Timeout' => [10, 10, 45],
+        'a very long one'        => [400, 400, 300],
+    ] as $label => $case) {
+        FsmtpTest::case('connection and reply waits: ' . $label, function () use ($start, $stop, $send, $case) {
+            list($timeout, $connectWait, $greetingWait) = $case;
+            $smtp = new class extends ServerReplies {
+                public $connectWaits = [];
+                public $greetingWait = 0;
+
+                protected function getSMTPConnection($host, $port = null, $timeout = 30, $options = [])
+                {
+                    $this->connectWaits[] = $timeout;
+                    $this->greetingWait = $this->Timelimit;
+                    return parent::getSMTPConnection($host, $port, $timeout, $options);
+                }
+            };
+            $mailer = new \PHPMailer\PHPMailer\PHPMailer(true);
+            $mailer->Timeout = $timeout;
+            $mailer->setSMTPInstance($smtp);
+            $server = $start('ok');
+            $limit = ini_get('max_execution_time');
+            try {
+                set_time_limit(45);
+                $result = $send(['port' => $server['port']], $mailer);
+                $raised = (int) ini_get('max_execution_time');
+            } finally {
+                set_time_limit((int) $limit);
+                $stop($server);
+            }
+            FsmtpTest::assertSame('sent', $result['status'], 'log status');
+            FsmtpTest::assertSame([$connectWait], $smtp->connectWaits, 'connection wait');
+            FsmtpTest::assertSame($greetingWait, $smtp->greetingWait, 'greeting wait');
+            FsmtpTest::assertSame(300, $smtp->Timelimit, 'the waits after that are PHPMailer\'s');
+            FsmtpTest::assertSame($timeout, $mailer->Timeout, 'the shared PHPMailer keeps its own Timeout');
+            FsmtpTest::assertSame(max(45, $timeout), $raised, 'PHP gets the running time PHPMailer gave it before');
+        });
+    }
+
+    // What the admin is told to check, against the reply or failure a real server produces. The key is a part of the hint.
+    $login = ['auth' => 'yes', 'username' => 'probe-user', 'password' => 'wrong-password'];
+    $reply = function ($at, $line, $close = '') {
+        return ['FAKE_SMTP_AT' => $at, 'FAKE_SMTP_REPLY' => base64_encode($line), 'FAKE_SMTP_CLOSE' => $close];
+    };
+    $hints = [
+        'a 421 greeting'                         => ['greet', [], [], 'refused for now'],
+        'a 554 greeting'                         => ['greet554', [], [], 'refuses connections from this website'],
+        'a refused login'                        => ['auth', $login, [], 'refused the login'],
+        'a login the server does not offer'      => ['noauth', $login, [], 'offers no login'],
+        'a 454 to the login'                     => ['custom', $login, $reply('auth', '454 4.7.0 Temporary authentication failure'), 'refused for now'],
+        'a refused sender'                       => ['sender', [], [], 'does not accept the From address'],
+        'a refused recipient'                    => ['rcpt', [], [], 'refused the recipient'],
+        'a refused message'                      => ['data', [], [], 'refused the message itself'],
+        'a message that is too large'            => ['custom', [], $reply('eod', '552 5.3.4 Message size exceeds fixed limit'), 'larger than the server accepts'],
+        'a 451 after the message'                => ['custom', [], $reply('eod', '451 4.3.0 Error: queue file write error'), 'refused for now'],
+        'a server that wants a login'            => ['custom', [], $reply('mail', '530 5.7.0 Authentication required'), 'needs a login'],
+        'a server that wants STARTTLS'           => ['custom', [], $reply('mail', '530 5.7.0 Must issue a STARTTLS command first'), 'only accepts email over an encrypted connection'],
+        'relaying refused without a login'       => ['custom', [], $reply('rcpt', '554 5.7.1 <to@example.test>: Relay access denied'), 'needs a login'],
+        'relaying refused with a login (Zoho)'   => ['custom', $login, $reply('mail', '553 Relaying disallowed as sender@example.test'), 'does not accept the From address'],
+        'a sender refused at the recipient (Postfix)' => ['custom', [], $reply('rcpt', '553 5.7.1 <sender@example.test>: Sender address rejected: not owned by user u'), 'does not accept the From address'],
+        'a sender refused after the message (SES)' => ['custom', $login, $reply('eod', '554 Message rejected: Email address is not verified.'), 'does not accept the From address'],
+        'an untrusted certificate, SSL'          => ['ssl', ['encryption' => 'ssl'], [], 'encrypted connection could not be set up'],
+        'an untrusted certificate, TLS'          => ['starttls', ['encryption' => 'tls'], [], 'encrypted connection could not be set up'],
+        'SSL on a port without it'               => ['ok', ['encryption' => 'ssl'], [], 'encrypted connection could not be set up'],
+        'TLS on a port without it'               => ['ok', ['encryption' => 'tls'], [], 'does not offer TLS on this port'],
+        'a host that does not exist'             => ['ok', ['host' => 'smtp.fluentsmtp-suite.invalid'], [], 'SMTP Host was not found'],
+        'nothing listening on the port'          => [null, [], [], 'could not be reached'],
+        'a silent server'                        => ['custom', [], $reply('greeting', ''), 'said nothing'],
+        'a server that goes silent later'        => ['custom', [], $reply('mail', ''), 'stopped answering'],
+        'a connection dropped without a reply'   => ['custom', [], $reply('mail', '', '1'), ''],
+    ];
+    foreach ($hints as $label => $case) {
+        FsmtpTest::case('hint: ' . $label, function () use ($start, $stop, $send, $impatientMailer, $case) {
+            list($mode, $settings, $environment, $expected) = $case;
+            $server = $start($mode ?: 'ok', '', $environment);
+            if (!$mode) {
+                $stop($server);
+            }
+            try {
+                $result = $send(array_merge(['port' => $server['port']], $settings), $impatientMailer());
+            } finally {
+                if ($mode) {
+                    $stop($server);
+                }
+            }
+            $hint = isset($result['response']['hint']) ? $result['response']['hint'] : '';
+            FsmtpTest::assertSame('failed', $result['status'], 'log status');
+            FsmtpTest::assert($expected ? false !== strpos($hint, $expected) : '' === $hint, 'hint for "' . $result['message'] . '": ' . $hint);
+            FsmtpTest::assertSame($hint, SmtpHandler::lastHint(), 'the test screen and WP-CLI get the logged hint');
+            FsmtpTest::assert(!$hint || false === strpos($result['message'], $hint), 'the thrown message stays the server\'s own');
+        });
+    }
+
+    FsmtpTest::case('hint: a send that works clears the hint of the failure before it', function () use ($start, $stop, $send) {
+        $server = $start('rcpt');
+        try {
+            $send(['port' => $server['port']]);
+        } finally {
+            $stop($server);
+        }
+        FsmtpTest::assert('' !== SmtpHandler::lastHint(), 'the failure left a hint');
+        $server = $start('ok');
+        try {
+            $result = $send(['port' => $server['port']]);
+        } finally {
+            $stop($server);
+        }
+        FsmtpTest::assertSame('sent', $result['status'], 'log status');
+        FsmtpTest::assertSame('', SmtpHandler::lastHint(), 'no hint');
     });
 
     FsmtpTest::case('a successful send is logged as before', function () use ($start, $stop, $send) {

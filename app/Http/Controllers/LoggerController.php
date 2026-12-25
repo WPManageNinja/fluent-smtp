@@ -75,7 +75,9 @@ class LoggerController extends Controller
 
             return $this->sendError([
                 'message' => $response->get_error_message(),
-                'errors' => $response->get_error_data()
+                'errors' => $response->get_error_data(),
+                // The send was tried, which ends the automatic retries of this email.
+                'next_retry' => ''
             ], $response->get_error_code());
         };
 
@@ -94,10 +96,12 @@ class LoggerController extends Controller
             $resentEmail = $logger->resendEmailFromLog(
                 $request->get('id'),
                 $request->get('type'),
-                $recipients
+                $recipients,
+                '',
+                $request->get('type') === 'retry'
             );
 
-            if ($resentEmail) {
+            if ($resentEmail && $resentEmail['resend_succeeded']) {
                 $message = __('Email sent successfully.', 'fluent-smtp');
 
                 if (!empty($recipients)) {
@@ -122,7 +126,10 @@ class LoggerController extends Controller
                 ]);
             }
 
-            throw new \Exception(esc_html__('Something went wrong.', 'fluent-smtp'), 400);
+            return $this->sendError([
+                'message'    => __('Something went wrong.', 'fluent-smtp'),
+                'next_retry' => ''
+            ], 400);
 
         } catch (\Exception $e) {
             return $this->sendError([
@@ -392,26 +399,40 @@ class LoggerController extends Controller
         $this->verify();
         $logIds = $request->get('log_ids', []);
 
-        $failedCount = 0;
-        $this->app->addAction('wp_mail_failed', function($response) use (&$failedCount) {
-            $failedCount++;
-        });
+        // An automatic retry can send one of these after the page was loaded, or before its turn comes.
+        $shownAsFailed = array_map('intval', (array) $request->get('failed_ids', []));
+        $failedAtStart = [];
+        foreach ($logIds as $logId) {
+            $log = $logger->find($logId);
+            $failedAtStart[$logId] = in_array((int) $logId, $shownAsFailed, true) || ($log && $log['status'] === Logger::STATUS_FAILED);
+        }
 
+        $failedCount = 0;
         $failedInitiated = 0;
         $successCount = 0;
         $withoutAttachments = 0;
+        $sentMeanwhile = 0;
         foreach ($logIds as $logId) {
             try {
-                $email = $logger->resendEmailFromLog($logId, 'check_realtime');
+                $email = $logger->resendEmailFromLog($logId, 'check_realtime', [], '', $failedAtStart[$logId]);
                 $successCount++;
+                if (empty($email['resend_succeeded'])) {
+                    $failedCount++;
+                }
                 if (!empty($email['skipped_attachments']) && !empty($email['resend_succeeded'])) {
                     $withoutAttachments++;
                 }
             } catch (\Exception $exception) {
-                $failedInitiated++;
+                $log = $failedAtStart[$logId] && $exception->getCode() === 409 ? $logger->find($logId) : null;
+
+                if ($log && $log['status'] === Logger::STATUS_SENT) {
+                    $sentMeanwhile++;
+                } else {
+                    $failedInitiated++;
+                }
             }
         }
-        $message = __('The selected emails have been resent.', 'fluent-smtp');
+        $message = $sentMeanwhile && $sentMeanwhile === count($logIds) ? '' : __('The selected emails have been resent.', 'fluent-smtp');
 
         if ($withoutAttachments) {
             $message .= sprintf(
@@ -426,6 +447,11 @@ class LoggerController extends Controller
             );
         }
 
+        if ($sentMeanwhile) {
+            /* translators: %d: number of emails */
+            $message .= sprintf(__(' %d had been sent in the meantime, and did not go out again.', 'fluent-smtp'), $sentMeanwhile);
+        }
+
         if ($failedCount) {
             $message .= sprintf(__(' %d of them failed to send.', 'fluent-smtp'), $failedCount);
         }
@@ -435,7 +461,7 @@ class LoggerController extends Controller
         }
 
         return $this->sendSuccess([
-            'message'             => $message,
+            'message'             => ltrim($message),
             'without_attachments' => $withoutAttachments
         ]);
 

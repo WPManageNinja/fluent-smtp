@@ -3,6 +3,7 @@
 namespace FluentMail\App\Models;
 
 use FluentMail\Includes\Support\Arr;
+use FluentMail\App\Services\SecretMasker;
 use FluentMail\App\Services\ConnectionHealth;
 use FluentMail\App\Services\Mailer\Manager;
 use FluentMail\App\Models\Traits\SendTestEmailTrait;
@@ -127,6 +128,79 @@ class Settings
     public function saveGlobalSettings($data)
     {
         return fluentMailSetSettings($data);
+    }
+
+    /**
+     * Save settings stored under an older ENCRYPT_VERSION once more, so a field
+     * added to ENCRYPTED_FIELDS since then does not stay plaintext until an admin
+     * happens to save something.
+     *
+     * Not when the stored test value fails to decrypt. The SALT keys have changed
+     * then, every secret reads as false, and saving would replace the ciphertext
+     * with that and hide the admin notice about it.
+     *
+     * @return bool whether the settings were rewritten
+     */
+    public function upgradeEncryption()
+    {
+        $stored = get_option($this->optionName);
+
+        if (!is_array($stored) || empty($stored['connections'])) {
+            return false;
+        }
+
+        // Without it nothing is encrypted, and the settings would still be marked as done.
+        if (!extension_loaded('openssl')) {
+            return false;
+        }
+
+        if ((int) Arr::get($stored, 'encrypt_version', 1) >= SecretMasker::ENCRYPT_VERSION) {
+            return false;
+        }
+
+        if (!empty($stored['use_encrypt']) && fluentMailEncryptDecrypt(Arr::get($stored, 'test'), 'd') !== 'test') {
+            return false;
+        }
+
+        // Saved before FluentSMTP encrypted anything. The next save by the admin does it, not an update:
+        // from then on, a password is lost when the keys in wp-config.php change.
+        if (!array_key_exists('use_encrypt', $stored)) {
+            return false;
+        }
+
+        $version = (int) Arr::get($stored, 'encrypt_version', 1);
+        $isNeeded = false;
+
+        foreach ($stored['connections'] as $connection) {
+            $settings = (array) Arr::get($connection, 'provider_settings', []);
+
+            if (Arr::get($settings, 'disable_encryption') === 'yes') {
+                continue;
+            }
+
+            foreach (Arr::get(SecretMasker::ENCRYPTED_FIELDS, Arr::get($settings, 'provider'), []) as $field => $since) {
+                if ($since <= $version || empty($settings[$field])) {
+                    continue;
+                }
+
+                // Nobody asked for this write, so it must not cost a key.
+                if (fluentMailEncryptDecrypt(fluentMailEncryptDecrypt($settings[$field], 'e'), 'd') !== (string) $settings[$field]) {
+                    return false;
+                }
+
+                $isNeeded = true;
+            }
+        }
+
+        if (!$isNeeded) {
+            return false;
+        }
+
+        // The daily task can run for a while, and another request can have saved a new access token since it began.
+        wp_cache_delete('alloptions', 'options');
+        wp_cache_delete($this->optionName, 'options');
+
+        return fluentMailSetSettings(fluentMailGetSettings([], false));
     }
 
     public function delete($key)

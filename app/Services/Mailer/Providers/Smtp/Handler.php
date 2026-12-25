@@ -258,7 +258,7 @@ class Handler extends BaseHandler
     }
 
     /**
-     * PHPMailer's failure message with the server's own reason added.
+     * PHPMailer's failure message with the server's own reason added. Also notes what to check, for handleResponse().
      *
      * @param \Exception $e The failure thrown by PHPMailer::send().
      * @return string
@@ -268,11 +268,17 @@ class Handler extends BaseHandler
         $smtp = $this->phpMailer->getSMTPInstance();
 
         if (!$smtp instanceof ServerReplies) {
+            $this->noRetry = $this->isRetrySafe($e) ? '' : self::MAYBE_ACCEPTED;
             return $e->getMessage();
         }
 
+        $this->noRetry = $smtp->noRetryReason();
+
+        $usesLogin = $this->getSetting('auth') == 'yes';
+        $this->hint = $smtp->hint($usesLogin);
+
         $secrets = [];
-        if ($this->getSetting('auth') == 'yes') {
+        if ($usesLogin) {
             $username = (string) $this->getSetting('username');
             $password = (string) $this->getSetting('password');
             // What the login puts on the wire: LOGIN sends both base64-encoded, PLAIN one base64 line.

@@ -97,6 +97,7 @@ class Handler extends BaseHandler
 
         } catch (\Exception $e) {
             $errorMessage = $e->getMessage();
+            $this->noteLostAnswer($errorMessage, $e->getCode());
             return new \WP_Error(422, $errorMessage, []);
         }
 

@@ -1,7 +1,9 @@
 <?php
 
+use FluentMail\App\Hooks\Handlers\SchedulerHandler;
 use FluentMail\App\Models\Settings;
 use FluentMail\App\Services\ConnectionHealth;
+use FluentMail\App\Services\Mailer\Manager;
 use FluentMail\App\Services\NotificationHelper;
 use FluentMail\App\Services\SecretMasker;
 use FluentMail\Includes\Support\Arr;
@@ -205,6 +207,28 @@ return function () {
                 $deleted = $readSettings();
                 FsmtpTest::assert(!isset($deleted['connections'][$connectionKey]), 'deleted connection still exists');
                 FsmtpTest::assert(!isset($deleted['mappings'][$sender]), 'deleted connection mapping still exists');
+            }
+        });
+    });
+
+    FsmtpTest::case('General Settings keep every known and stored key, and nothing else', function () use ($withOptionTransaction, $baseMisc) {
+        $withOptionTransaction(function () use ($baseMisc) {
+            $stored = function () {
+                return Arr::get(fluentMailGetSettings([], false), 'misc');
+            };
+            $model = new Settings();
+            // A key that another plugin, or a later version, has stored.
+            $model->updateMiscSettings(array_merge($baseMisc(), ['suite_stored' => ['mode' => 'keep', 'limit' => '50']]));
+
+            $posted = array_merge($model->getMisc(), ['auto_retry' => 'yes', 'send_as_text' => 'yes', 'default_connection' => null, 'fallback_connection' => null]);
+            FsmtpTest::assertAjaxHealthy(FsmtpTest::ajax('POST', '/misc-settings', ['settings' => array_merge($posted, ['suite_unknown' => 'x'])]), 'save');
+            FsmtpTest::assertSame($posted, $stored(), 'saved settings');
+
+            $before = $stored();
+            foreach ([['settings' => 'x'], []] as $input) {
+                $response = FsmtpTest::ajax('POST', '/misc-settings', $input);
+                FsmtpTest::assertSame(422, $response['status'], 'answer to a request without settings');
+                FsmtpTest::assertSame($before, $stored(), 'settings after a request without settings');
             }
         });
     });
@@ -644,6 +668,50 @@ return function () {
             );
         });
     });
+    FsmtpTest::case('saving a configured channel leaves the Alerts toggle as the admin set it', function () use ($withOptionTransaction) {
+        $withOptionTransaction(function () {
+            delete_option('_fluent_smtp_notify_settings');
+            wp_cache_delete('_fluent_smtp_notify_settings', 'options');
+
+            $slack = [
+                'status'      => 'yes',
+                'token'       => 'suite-slack-token',
+                'webhook_url' => 'https://hooks.example.test/suite',
+            ];
+            $isOn = function () {
+                wp_cache_delete('_fluent_smtp_notify_settings', 'options');
+                $stored = (new Settings())->notificationSettings();
+                return in_array('slack', (array) Arr::get($stored, 'active_channel', []), true);
+            };
+
+            NotificationHelper::updateChannelSettings('slack', $slack);
+            FsmtpTest::assert($isOn(), 'connecting a channel switches it on');
+
+            NotificationHelper::updateChannelSettings('slack', $slack);
+            FsmtpTest::assert($isOn(), 'saving a channel that is on keeps it on');
+
+            $toggle = FsmtpTest::ajax('POST', 'settings/notification-channels/toggle', ['channel_keys' => []]);
+            FsmtpTest::assertAjaxHealthy($toggle, 'switch every channel off');
+            FsmtpTest::assert(!$isOn(), 'the toggle switched the channel off');
+
+            // The regression: this used to put the channel back in active_channel.
+            NotificationHelper::updateChannelSettings('slack', $slack);
+            FsmtpTest::assert(!$isOn(), 'saving a configured channel must not switch it back on');
+
+            // Switch it back on first, so the disconnect has something to switch off.
+            FsmtpTest::assertAjaxHealthy(FsmtpTest::ajax('POST', 'settings/notification-channels/toggle', ['channel_keys' => ['slack']]), 'switch Slack back on');
+            FsmtpTest::assert($isOn(), 'the toggle switched the channel back on');
+            NotificationHelper::updateChannelSettings('slack', ['status' => 'no', 'token' => '', 'webhook_url' => '']);
+            FsmtpTest::assert(!$isOn(), 'disconnecting switches the channel off');
+
+            NotificationHelper::updateChannelSettings('slack', $slack);
+            FsmtpTest::assert($isOn(), 'reconnecting after a disconnect switches it on again');
+
+            delete_option('_fluent_smtp_notify_settings');
+            wp_cache_delete('_fluent_smtp_notify_settings', 'options');
+        });
+    });
+
     FsmtpTest::case('OAuth tokens and the SES access key are ciphertext at rest and plaintext on read', function () use (
         $withOptionTransaction,
         $baseMisc
@@ -757,6 +825,151 @@ return function () {
             FsmtpTest::assertSame('1//suite-legacy-refresh', Arr::get($reread, 'connections.' . $key . '.provider_settings.refresh_token'), 'refresh token after rewrite');
             FsmtpTest::assertSame('suite-client-secret', Arr::get($reread, 'connections.' . $key . '.provider_settings.client_secret'), 'client secret after rewrite');
 
+        });
+    });
+
+    FsmtpTest::case('every secret field a provider offers is in ENCRYPTED_FIELDS', function () {
+        $secretFields = array_merge(SecretMasker::SECRET_FIELDS, SecretMasker::WITHHELD_FIELDS);
+        $missing = [];
+
+        foreach (fluentMail(Manager::class)->getConfig('providers') as $provider => $config) {
+            $offered = array_intersect(array_keys(Arr::get($config, 'options', [])), $secretFields);
+            foreach (array_diff($offered, array_keys(Arr::get(SecretMasker::ENCRYPTED_FIELDS, $provider, []))) as $field) {
+                $missing[] = $provider . '.' . $field;
+            }
+        }
+
+        FsmtpTest::assertSame([], $missing, 'secret fields stored as plaintext');
+    });
+
+    /**
+     * What 2.5.0 left in wp_options for an SMTP2GO connection, alone or beside a
+     * SendGrid one: the SMTP2GO key is plaintext, and alone it also turned
+     * use_encrypt off.
+     */
+    $smtp2goBlob = function ($withSendGrid) use ($baseMisc) {
+        $smtp2go = 'smtp2go-' . FsmtpTest::uniq() . '@example.test';
+        $sendgrid = 'sendgrid-' . FsmtpTest::uniq() . '@example.test';
+        $connection = function ($provider, $sender, $apiKey) {
+            return [
+                'title'             => 'Suite ' . $provider,
+                'provider_settings' => [
+                    'provider'     => $provider,
+                    'sender_name'  => 'Suite Sender',
+                    'sender_email' => $sender,
+                    'key_store'    => 'db',
+                    'api_key'      => $apiKey,
+                ],
+            ];
+        };
+
+        $blob = [
+            'connections'     => [md5($smtp2go) => $connection('smtp2go', $smtp2go, 'api-suite-smtp2go')],
+            'mappings'        => [$smtp2go => md5($smtp2go)],
+            'misc'            => array_merge($baseMisc(md5($smtp2go)), ['log_saved_interval_days' => '']),
+            'use_encrypt'     => '',
+            'encrypt_version' => 2,
+            'test'            => '',
+        ];
+
+        if ($withSendGrid) {
+            $blob['connections'][md5($sendgrid)] = $connection('sendgrid', $sendgrid, fluentMailEncryptDecrypt('SG.suite-sendgrid', 'e'));
+            $blob['mappings'][$sendgrid] = md5($sendgrid);
+            $blob['use_encrypt'] = 'yes';
+            $blob['test'] = fluentMailEncryptDecrypt('test', 'e');
+        }
+
+        return [$blob, md5($smtp2go), md5($sendgrid)];
+    };
+
+    foreach (['alone' => false, 'beside SendGrid' => true] as $label => $withSendGrid) {
+        FsmtpTest::case('a plaintext SMTP2GO key from 2.5.0 reads intact and the daily job encrypts it: ' . $label, function () use (
+            $withOptionTransaction,
+            $smtp2goBlob,
+            $withSendGrid
+        ) {
+            $withOptionTransaction(function () use ($smtp2goBlob, $withSendGrid) {
+                list($blob, $smtp2goKey, $sendgridKey) = $smtp2goBlob($withSendGrid);
+                update_option('fluentmail-settings', $blob);
+                update_option('_fluent_smtp_notify_settings', ['enabled' => 'no', 'active_channel' => []]);
+
+                $assertReadable = function ($when) use ($smtp2goKey, $sendgridKey, $withSendGrid) {
+                    $read = fluentMailGetSettings([], false);
+                    FsmtpTest::assertSame('api-suite-smtp2go', Arr::get($read, 'connections.' . $smtp2goKey . '.provider_settings.api_key'), 'SMTP2GO key ' . $when);
+                    if ($withSendGrid) {
+                        FsmtpTest::assertSame('SG.suite-sendgrid', Arr::get($read, 'connections.' . $sendgridKey . '.provider_settings.api_key'), 'SendGrid key ' . $when);
+                    }
+                };
+
+                $assertReadable('before the upgrade');
+                (new SchedulerHandler())->handleScheduledJobs();
+
+                wp_cache_delete('fluentmail-settings', 'options');
+                $raw = get_option('fluentmail-settings');
+                FsmtpTest::assertSame(SecretMasker::ENCRYPT_VERSION, (int) Arr::get($raw, 'encrypt_version'), 'upgraded blob version');
+                FsmtpTest::assertSame('yes', Arr::get($raw, 'use_encrypt'), 'upgraded use_encrypt');
+                FsmtpTest::assert(strpos(serialize($raw), 'api-suite-smtp2go') === false, 'SMTP2GO key still plaintext after the upgrade');
+                $assertReadable('after the upgrade');
+
+                FsmtpTest::assertSame(false, (new Settings())->upgradeEncryption(), 'a current blob is not rewritten');
+            });
+        });
+    }
+
+    FsmtpTest::case('the encryption upgrade leaves the settings alone when the SALT keys have changed', function () use (
+        $withOptionTransaction,
+        $smtp2goBlob
+    ) {
+        $withOptionTransaction(function () use ($smtp2goBlob) {
+            list($blob, , $sendgridKey) = $smtp2goBlob(true);
+
+            // Ciphertext from other SALT keys: valid base64 that decrypts to nothing usable.
+            $foreign = base64_encode(str_repeat('x', 64));
+            $blob['connections'][$sendgridKey]['provider_settings']['api_key'] = $foreign;
+            $blob['test'] = $foreign;
+            update_option('fluentmail-settings', $blob);
+
+            FsmtpTest::assertSame(false, (new Settings())->upgradeEncryption(), 'upgrade result');
+
+            wp_cache_delete('fluentmail-settings', 'options');
+            FsmtpTest::assertSame($blob, get_option('fluentmail-settings'), 'stored settings');
+        });
+    });
+
+    FsmtpTest::case('the daily task does not write the settings of a site that has nothing to encrypt', function () use ($withOptionTransaction, $smtp2goBlob) {
+        $withOptionTransaction(function () use ($smtp2goBlob) {
+            list($blob, $smtp2goKey) = $smtp2goBlob(true);
+            $withoutEncryption = $blob;
+            $withoutEncryption['connections'][$smtp2goKey]['provider_settings']['disable_encryption'] = 'yes';
+            unset($blob['connections'][$smtp2goKey]);
+
+            // Saved by a version from before the encryption: plain text, and it works whatever happens to the keys.
+            list($old) = $smtp2goBlob(false);
+            $old['connections'][md5('suite-smtp')] = ['title' => 'Suite SMTP', 'provider_settings' => ['provider' => 'smtp', 'sender_email' => 'smtp@example.test', 'key_store' => 'db', 'password' => 'plain-password']];
+            unset($old['use_encrypt'], $old['encrypt_version'], $old['test']);
+
+            foreach (['no SMTP2GO' => $blob, 'encryption turned off' => $withoutEncryption, 'from before the encryption' => $old] as $label => $stored) {
+                update_option('fluentmail-settings', $stored);
+                FsmtpTest::assertSame(false, (new Settings())->upgradeEncryption(), $label);
+                FsmtpTest::assertSame($stored, get_option('fluentmail-settings'), $label . ': stored settings');
+            }
+        });
+    });
+
+    FsmtpTest::case('the upgrade of the SMTP2GO key keeps an access token that was saved since the daily task began', function () use ($withOptionTransaction, $smtp2goBlob) {
+        $withOptionTransaction(function () use ($smtp2goBlob) {
+            global $wpdb;
+            list($blob, , $sendgridKey) = $smtp2goBlob(true);
+            update_option('fluentmail-settings', $blob);
+            get_option('fluentmail-settings');
+
+            // Another request saves; this one still has the old settings in its cache.
+            $newer = $blob;
+            $newer['connections'][$sendgridKey]['provider_settings']['api_key'] = fluentMailEncryptDecrypt('SG.newer', 'e');
+            $wpdb->update($wpdb->options, ['option_value' => serialize($newer)], ['option_name' => 'fluentmail-settings']);
+
+            FsmtpTest::assertSame(true, (bool) (new Settings())->upgradeEncryption(), 'upgraded');
+            FsmtpTest::assertSame('SG.newer', Arr::get(fluentMailGetSettings([], false), 'connections.' . $sendgridKey . '.provider_settings.api_key'), 'the newer key');
         });
     });
 };
