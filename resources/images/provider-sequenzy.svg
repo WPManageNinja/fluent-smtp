@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 110 32" role="img" aria-label="Sequenzy">
+  <rect x="2" y="4" width="24" height="24" rx="6" fill="#F97316"/>
+  <path d="M7.5 11.5L14 16.5L20.5 11.5" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <rect x="7" y="10.5" width="14" height="11" rx="2" stroke="#FFFFFF" stroke-width="1.8" fill="none"/>
+  <text x="33" y="21.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="15" font-weight="700" fill="#1F2937">Sequenzy</text>
+</svg>
