@@ -212,9 +212,26 @@ class API
         return $header->getAll();
     }
 
+    /**
+     * The redirect URI to register in the Entra app.
+     *
+     * With Plain permalinks the REST URL is index.php?rest_route=..., and
+     * Microsoft refuses a query string in the redirect URI of any app that
+     * allows personal accounts. admin-post.php needs no query string: without
+     * an action it fires `admin_post`, where
+     * ActionsRegistrar::handleOutlookAdminPostCallback() listens.
+     *
+     * @return string
+     */
     public function getRedirectUrl()
     {
-        return rest_url('fluent-smtp/outlook_callback');
+        $url = rest_url('fluent-smtp/outlook_callback');
+
+        if (strpos($url, '?') !== false) {
+            return admin_url('admin-post.php');
+        }
+
+        return $url;
     }
 
     private function getConfig()

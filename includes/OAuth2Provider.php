@@ -171,9 +171,14 @@ class OAuth2Provider
         $params = [
             'client_id'     => $this->options['clientId'],
             'client_secret' => $this->options['clientSecret'],
-            'redirect_uri'  => $this->options['redirectUri'],
-            'grant_type' => $grant,
+            'grant_type'    => $grant,
         ];
+
+        // Only a code is bound to the redirect URI. A refresh does not take one,
+        // and this site's URL may have changed since the app was registered.
+        if ($grant === 'authorization_code') {
+            $params['redirect_uri'] = $this->options['redirectUri'];
+        }
 
         $params += $options;
 
