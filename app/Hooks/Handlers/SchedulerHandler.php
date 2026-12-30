@@ -80,7 +80,7 @@ class SchedulerHandler
         $sendTo = $settings['notify_email'];
         $sendTo = str_replace(['{site_admin}', '{admin_email}'], get_option('admin_email'), $sendTo);
 
-        $sendToArray = explode(',', $sendTo);
+        $sendToArray = array_map('trim', explode(',', $sendTo));
 
         $sendToArray = array_filter($sendToArray, function ($email) {
             return is_email($email);
