@@ -119,3 +119,7 @@ This builds the frontend, installs Composer dependencies without dev packages,
 produces `fluent-smtp.zip`, restores your dev dependencies, and then verifies
 that no development files ended up in the archive.
 
+#### Security
+
+Found a vulnerability? Report it privately, not in a public issue. The
+[security policy](SECURITY.md) explains how.
