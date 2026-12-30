@@ -284,6 +284,92 @@ return function () {
         });
     });
 
+    /** Fire an actionless admin-post.php hook with the slashed globals core supplies. */
+    $dispatchAdminPost = function ($hook, array $params) {
+        $result = ['died' => false, 'body' => '', 'status' => null];
+        $handlerProvider = function () use (&$result) {
+            return function ($message = '', $title = '', $args = []) use (&$result) {
+                $result = [
+                    'died'   => true,
+                    'body'   => (string)$message,
+                    'status' => isset($args['response']) ? $args['response'] : null,
+                ];
+                throw new FsmtpAjaxExit('admin-post callback completed through wp_die.');
+            };
+        };
+        $handlerFilters = ['wp_die_handler', 'wp_die_ajax_handler', 'wp_die_json_handler', 'wp_die_jsonp_handler'];
+        foreach ($handlerFilters as $filter) {
+            add_filter($filter, $handlerProvider, PHP_INT_MAX);
+        }
+        $oldGet = $_GET;
+        $_GET = wp_slash($params);
+        try {
+            do_action($hook);
+        } catch (FsmtpAjaxExit $e) {
+            // Expected when the callback answers the request.
+        } finally {
+            $_GET = $oldGet;
+            foreach ($handlerFilters as $filter) {
+                remove_filter($filter, $handlerProvider, PHP_INT_MAX);
+            }
+        }
+        return $result;
+    };
+
+    FsmtpTest::case('admin-post Outlook callback shows the access code for a matching state', function () use (
+        $withProtectedState,
+        $dispatchAdminPost
+    ) {
+        $withProtectedState(function ($state) use ($dispatchAdminPost) {
+            wp_set_current_user(0);
+            foreach (['admin_post', 'admin_post_nopriv'] as $hook) {
+                $result = $dispatchAdminPost($hook, ['state' => $state, 'code' => 'suite-admin-post-code']);
+                FsmtpTest::assertSame(200, $result['status'], $hook . ' access code HTTP status');
+                FsmtpTest::assert(strpos($result['body'], '>suite-admin-post-code</textarea>') !== false, $hook . ' did not show the access code');
+            }
+        });
+    });
+
+    FsmtpTest::case('admin-post Outlook callback refuses a wrong state and never shows the code', function () use (
+        $withProtectedState,
+        $dispatchAdminPost
+    ) {
+        $withProtectedState(function ($state) use ($dispatchAdminPost) {
+            $result = $dispatchAdminPost('admin_post', ['state' => $state . '-wrong', 'code' => 'suite-admin-post-code']);
+            FsmtpTest::assertSame(401, $result['status'], 'wrong-state HTTP status');
+            FsmtpTest::assert(strpos($result['body'], 'suite-admin-post-code') === false, 'wrong-state response showed the code');
+        });
+    });
+
+    FsmtpTest::case('admin-post Outlook callback shows the Microsoft error unslashed', function () use (
+        $withProtectedState,
+        $dispatchAdminPost
+    ) {
+        $withProtectedState(function ($state) use ($dispatchAdminPost) {
+            $description = "The request is not valid for the application's 'userAudience' configuration.";
+            $result = $dispatchAdminPost('admin_post', [
+                'state'             => $state,
+                'error'             => 'invalid_request',
+                'error_description' => $description,
+            ]);
+            FsmtpTest::assertSame(400, $result['status'], 'error HTTP status');
+            FsmtpTest::assert(strpos($result['body'], 'invalid_request') !== false, 'OAuth error code is missing');
+            FsmtpTest::assert(strpos($result['body'], esc_html($description)) !== false, 'error_description is missing or slashed');
+        });
+    });
+
+    FsmtpTest::case('admin-post requests that are not an OAuth return are left alone', function () use (
+        $withProtectedState,
+        $dispatchAdminPost
+    ) {
+        $withProtectedState(function ($state) use ($dispatchAdminPost) {
+            foreach ([[], ['code' => 'other-plugin'], ['state' => $state]] as $params) {
+                $result = $dispatchAdminPost('admin_post', $params);
+                FsmtpTest::assertSame(false, $result['died'], 'answered a request with: ' . implode(',', array_keys($params)));
+            }
+        });
+    });
+
     FsmtpTest::case('router runtime inventory contains no anonymous AJAX actions', function () use ($optionFingerprints) {
         global $wp_filter;
         wp_set_current_user(0);

@@ -52,6 +52,7 @@ class ActionsRegistrar
         $this->registerSiteInitialization();
         $this->registerCustomActions();
         $this->registerRestRoutes();
+        $this->registerOutlookAdminPostCallback();
 
         // SMTP connection reuse across FluentCRM bulk sending sessions.
         (new BulkSendSessionHandler())->register();
@@ -169,6 +170,50 @@ class ActionsRegistrar
                 'permission_callback' => [$this, 'verifyOutlookCallbackState'],
             ]);
         });
+    }
+
+    /**
+     * Listen for the Outlook callback on admin-post.php, the redirect URI of
+     * sites whose REST URL has a query string (see Outlook\API::getRedirectUrl()).
+     *
+     * Both hooks, because the sign-in can return without the login cookie; the
+     * state is the guard, as on the REST route. Late, because these hooks fire
+     * for every admin-post.php request without an action and are not ours alone.
+     *
+     * @return void
+     */
+    protected function registerOutlookAdminPostCallback()
+    {
+        $this->app->addAction('admin_post', [$this, 'handleOutlookAdminPostCallback'], 999);
+        $this->app->addAction('admin_post_nopriv', [$this, 'handleOutlookAdminPostCallback'], 999);
+    }
+
+    /**
+     * Handle the Outlook OAuth callback that arrives on admin-post.php.
+     *
+     * @return void
+     */
+    public function handleOutlookAdminPostCallback()
+    {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The OAuth state is verified below.
+        $params = wp_unslash($_GET);
+
+        if (empty($params['state']) || (empty($params['code']) && empty($params['error']))) {
+            return; // Not an OAuth return.
+        }
+
+        $request = new WP_REST_Request('GET');
+        $request->set_query_params($params);
+
+        if (!$this->verifyOutlookCallbackState($request)) {
+            wp_die(
+                esc_html__('This Microsoft sign-in is no longer valid. Close this window and click the authenticate button in FluentSMTP again.', 'fluent-smtp'),
+                esc_html__('Microsoft sign-in did not complete', 'fluent-smtp'),
+                ['response' => 401]
+            );
+        }
+
+        $this->handleOutlookCallback($request);
     }
 
     /**

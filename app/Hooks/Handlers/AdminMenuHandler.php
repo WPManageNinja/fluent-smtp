@@ -9,6 +9,7 @@ use FluentMail\App\Services\NotificationHelper;
 use FluentMail\App\Services\SecretMasker;
 use FluentMail\Includes\Core\Application;
 use FluentMail\App\Services\Mailer\Manager;
+use FluentMail\App\Services\Mailer\Providers\Outlook\API as OutlookApi;
 use FluentMail\Includes\Support\Arr;
 use FluentMail\App\Services\TransStrings;
 
@@ -380,7 +381,7 @@ class AdminMenuHandler
             });
         }
 
-        $settings['providers']['outlook']['callback_url'] = rest_url('fluent-smtp/outlook_callback');
+        $settings['providers']['outlook']['callback_url'] = (new OutlookApi())->getRedirectUrl();
 
         $settings = array_merge(
             $settings,

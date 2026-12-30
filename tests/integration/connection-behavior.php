@@ -1229,6 +1229,58 @@ return function () {
         ];
     };
 
+    FsmtpTest::case('the Outlook callback URL has no query string on any permalink structure', function () {
+        $callbackFor = function ($structure) {
+            $filter = function () use ($structure) {
+                return $structure;
+            };
+            add_filter('pre_option_permalink_structure', $filter, PHP_INT_MAX);
+            try {
+                $handler = new \FluentMail\App\Hooks\Handlers\AdminMenuHandler(fluentMail());
+                $method = new ReflectionMethod($handler, 'getMailerSettings');
+                $method->setAccessible(true);
+                $settings = $method->invoke($handler);
+
+                return [
+                    'rest'  => rest_url('fluent-smtp/outlook_callback'),
+                    'sent'  => (new OutlookApi())->getRedirectUrl(),
+                    'shown' => $settings['providers']['outlook']['callback_url'],
+                ];
+            } finally {
+                remove_filter('pre_option_permalink_structure', $filter, PHP_INT_MAX);
+            }
+        };
+
+        $pretty = $callbackFor('/%postname%/');
+        FsmtpTest::assertSame($pretty['rest'], $pretty['sent'], 'callback URL with pretty permalinks');
+        FsmtpTest::assertSame($pretty['sent'], $pretty['shown'], 'callback URL shown in the form with pretty permalinks');
+
+        $plain = $callbackFor('');
+        FsmtpTest::assert(strpos($plain['rest'], '?') !== false, 'the plain permalink fixture did not produce a query string');
+        FsmtpTest::assertSame(admin_url('admin-post.php'), $plain['sent'], 'callback URL with plain permalinks');
+        FsmtpTest::assertSame($plain['sent'], $plain['shown'], 'callback URL shown in the form with plain permalinks');
+    });
+
+    FsmtpTest::case('Microsoft gets the redirect URI with a code but not with a refresh', function () {
+        FsmtpTest::interceptHttp();
+        try {
+            $api = new OutlookApi('suite-client', 'suite-secret', '');
+            $api->generateToken('suite-code');
+            $api->sendTokenRequest('refresh_token', ['refresh_token' => 'suite-refresh']);
+            $requests = FsmtpTest::httpRequests();
+        } finally {
+            FsmtpTest::releaseHttpInterceptor();
+        }
+
+        FsmtpTest::assertSame(2, count($requests), 'token requests');
+        wp_parse_str($requests[0]['args']['body'], $code);
+        wp_parse_str($requests[1]['args']['body'], $refresh);
+
+        FsmtpTest::assertSame($api->getRedirectUrl(), isset($code['redirect_uri']) ? $code['redirect_uri'] : null, 'redirect URI of the code exchange');
+        FsmtpTest::assertSame('refresh_token', $refresh['grant_type'], 'refresh grant type');
+        FsmtpTest::assert(!isset($refresh['redirect_uri']), 'the refresh still sends a redirect URI');
+    });
+
     FsmtpTest::case('the Microsoft sign-in link always asks which account to use', function () use (
         $outlookAuthority
     ) {
