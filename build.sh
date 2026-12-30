@@ -138,6 +138,7 @@ zip -r $ZIP_NAME . \
     -x "pnpm-lock.yaml" \
     -x "composer.lock" \
     -x "README.md" \
+    -x "SECURITY.md" \
     -x "CLAUDE.md" \
     -x "research/*" \
     -x "internal_docs/*" \
