@@ -34,8 +34,15 @@ class Handler extends BaseHandler
             'headers' => $this->getRequestHeaders(),
         ]);
 
-        if (in_array(wp_remote_retrieve_response_code($response), [401, 403], true)) {
+        $code = wp_remote_retrieve_response_code($response);
+
+        if (in_array($code, [401, 403], true)) {
             $this->throwValidationException(['api_key' => ['required' => __('Lettermint does not accept this API token.', 'fluent-smtp')]]);
+        }
+
+        if ($code !== 200) {
+            $message = is_wp_error($response) ? $response->get_error_message() : __('Unexpected response from Lettermint.', 'fluent-smtp');
+            $this->throwValidationException(['api_key' => ['required' => $message]]);
         }
 
         return true;
@@ -57,8 +64,7 @@ class Handler extends BaseHandler
         $body = [
             'from'    => self::formatQuotedAddress($this->getParam('sender_email'), $this->getParam('sender_name')),
             'to'      => $this->formatRecipients($this->getParam('to')),
-            // Lettermint refuses an email without a subject.
-            'subject' => trim($this->getSubject()) === '' ? __('(no subject)', 'fluent-smtp') : $this->getSubject(),
+            'subject' => $this->getSubject(),
         ];
 
         foreach (['cc' => 'cc', 'bcc' => 'bcc', 'reply-to' => 'reply_to'] as $header => $field) {
@@ -95,6 +101,11 @@ class Handler extends BaseHandler
         $body = self::toUtf8($body, $charset, ['content', 'from']);
         $body['from'] = self::toUtf8($body['from'], $fromCharset);
 
+        // Lettermint refuses an email without a subject. The translation is in UTF-8 already.
+        if (trim($body['subject']) === '') {
+            $body['subject'] = __('(no subject)', 'fluent-smtp');
+        }
+
         return $body;
     }
 
@@ -129,9 +140,10 @@ class Handler extends BaseHandler
                 'content_type' => self::attachmentType($attachment),
             ];
 
-            $contentId = $contentIds[$key];
 
-            if ($contentId !== '') {
+            if ($contentIds[$key] !== '') {
+                // As the HTML has it. inlineContentIds() removes some characters.
+                $contentId = (string) $attachment[7];
                 // Lettermint refuses an email with any other character in a content ID.
                 if (!preg_match('/^[a-zA-Z0-9._@-]+$/D', $contentId)) {
                     $renamedIds[] = ['cid' => $contentId, 'name' => 'inline-' . md5($contentId)];
