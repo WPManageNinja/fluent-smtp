@@ -451,6 +451,31 @@ return [
                 'key_store'       => 'db'
             ]
         ],
+        'usesend'     => [
+            'key'      => 'usesend',
+            'title'    => 'useSend',
+            'image'    => fluentMailAssetUrl('images/provider-usesend.svg'),
+            // Shown beside the form, as the steps to get the keys it asks for.
+            'help'     => [
+                'title' => esc_html__('Get your API key', 'fluent-smtp'),
+                'doc'   => 'https://docs.usesend.com/',
+                'steps' => [
+                    sprintf(esc_html__('In %s or your own useSend, add your sending domain and publish its DNS records. Wait until it is verified.', 'fluent-smtp'), '<a href="https://app.usesend.com/domains" target="_blank" rel="noopener">' . esc_html__('useSend Domains', 'fluent-smtp') . '</a>'),
+                    esc_html__('Under Developer settings, create an API key. Sending access is enough.', 'fluent-smtp'),
+                    esc_html__('Paste it here and save. For a self-hosted useSend, change the URL to your own.', 'fluent-smtp'),
+                ]
+            ],
+            'provider' => 'UseSend',
+            'options'  => [
+                'sender_name'        => '',
+                'sender_email'       => '',
+                'force_from_name'    => 'no',
+                'api_key'            => '',
+                'api_url'            => 'https://app.usesend.com',
+                'key_store'          => 'db',
+                'disable_encryption' => 'no'
+            ]
+        ],
         'default'     => [
             'key'      => 'default',
             'title'    => __('PHP mail()', 'fluent-smtp'),

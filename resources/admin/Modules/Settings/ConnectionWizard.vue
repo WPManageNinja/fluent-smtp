@@ -216,6 +216,7 @@ import Tosend from "./Partials/Providers/Tosend.vue";
 import TosendSidebar from "./Partials/Providers/TosendSidebar.vue";
 import ProviderHelp from "./Partials/ProviderHelp.vue";
 import cloudflare from './Partials/Providers/Cloudflare';
+import usesend from './Partials/Providers/UseSend';
 
 export default {
     name: 'ConnectionWizard',
@@ -238,7 +239,8 @@ export default {
         tosend_sidebar: TosendSidebar,
         ProviderHelp,
         Tosend,
-        cloudflare
+        cloudflare,
+        usesend
     },
     data() {
         return {

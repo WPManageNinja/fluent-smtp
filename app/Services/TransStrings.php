@@ -541,6 +541,8 @@ class TransStrings
             'sender@yourdomain.com' => __('sender@yourdomain.com', 'fluent-smtp'),
             'senders' => __('senders', 'fluent-smtp'),
             'to' => __('to', 'fluent-smtp'),
+            'useSend API Settings' => __('useSend API Settings', 'fluent-smtp'),
+            'useSend URL' => __('useSend URL', 'fluent-smtp'),
             '{count} emails sent' => __('{count} emails sent', 'fluent-smtp'),
             '{days} days' => __('{days} days', 'fluent-smtp'),
             '{day} at {time}, {count} emails sent' => __('{day} at {time}, {count} emails sent', 'fluent-smtp')

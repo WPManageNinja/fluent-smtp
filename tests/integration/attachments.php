@@ -879,6 +879,7 @@ return function () {
             'Smtp2Go'    => ['class' => \FluentMail\App\Services\Mailer\Providers\Smtp2Go\Handler::class, 'typed' => true, 'url' => 'https://api.smtp2go.com/', 'status' => 200, 'settings' => [], 'rows' => $jsonRows(['attachments'], 'filename', 'mimetype', 'fileblob')],
             'PepiPost'   => ['class' => \FluentMail\App\Services\Mailer\Providers\PepiPost\Handler::class, 'typed' => false, 'url' => 'https://api.pepipost.com/', 'status' => 202, 'settings' => [], 'rows' => $jsonRows(['attachments'], 'name', null, 'content')],
             'Cloudflare' => ['class' => \FluentMail\App\Services\Mailer\Providers\Cloudflare\Handler::class, 'typed' => true, 'url' => 'https://api.cloudflare.com/', 'status' => 200, 'settings' => ['account_id' => 'suite-account'], 'rows' => $jsonRows(['attachments'], 'filename', 'type', 'content')],
+            'UseSend'    => ['class' => \FluentMail\App\Services\Mailer\Providers\UseSend\Handler::class, 'typed' => false, 'url' => 'https://app.usesend.com/', 'status' => 200, 'settings' => ['api_url' => 'https://app.usesend.com'], 'rows' => $jsonRows(['attachments'], 'filename', null, 'content')],
             'SendInBlue' => ['class' => \FluentMail\App\Services\Mailer\Providers\SendInBlue\Handler::class, 'typed' => false, 'url' => 'https://api.brevo.com/', 'status' => 201, 'settings' => [], 'rows' => $jsonRows(['attachment'], 'name', null, 'content')],
             'Mailgun'    => ['class' => \FluentMail\App\Services\Mailer\Providers\Mailgun\Handler::class, 'typed' => true, 'url' => 'https://api.mailgun.net/', 'status' => 200, 'settings' => ['domain_name' => 'mg.example.test', 'region' => 'us'], 'rows' => $formRows('attachment')],
             'ElasticMail' => ['class' => \FluentMail\App\Services\Mailer\Providers\ElasticMail\Handler::class, 'typed' => true, 'url' => 'https://api.elasticemail.com/', 'status' => 200, 'settings' => ['mail_type' => 'transactional'], 'rows' => $jsonRows(['Content', 'Attachments'], 'Name', 'ContentType', 'BinaryContent')],
@@ -916,6 +917,7 @@ return function () {
                         'data' => ['succeeded' => 1, 'failed' => 0],
                         'results' => ['total_accepted_recipients' => 1, 'id' => 'suite'],
                         'result' => ['delivered' => ['to@example.test']],
+                        'emailId' => 'suite',
                     ]),
                     'response' => ['code' => $spec['status'], 'message' => 'OK'],
                     'cookies'  => [],
@@ -978,7 +980,7 @@ return function () {
         };
 
         foreach ($providers as $label => $spec) {
-            // PepiPost, Brevo and Mailgun payloads carry no type; they are compared on name and bytes.
+            // PepiPost, Brevo, Mailgun and useSend payloads carry no type; they are compared on name and bytes.
             $pdf = function ($name) use ($binary, $spec) {
                 return [$name, $spec['typed'] ? 'application/pdf' : null, md5($binary)];
             };
