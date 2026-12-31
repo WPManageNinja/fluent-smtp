@@ -98,6 +98,7 @@ return function () {
         FsmtpTest::assertSame(['api_key'], $checkErrors([401, ['status' => 'error', 'code' => 401, 'name' => 'Invalid_Key', 'message' => 'Invalid API key']]), 'wrong key');
         FsmtpTest::assertSame([], $checkErrors([200, ['PING' => 'PONG!']]), 'valid key');
         FsmtpTest::assertSame(['api_key'], $checkErrors([503, null]), 'service down, so the key is not checked');
+        FsmtpTest::assertSame(['api_key'], $checkErrors([200, new stdClass()]), 'another answer than the ping');
     });
 
     FsmtpTest::case('Mandrill sends a plain-text email', function () use ($run, $ok) {

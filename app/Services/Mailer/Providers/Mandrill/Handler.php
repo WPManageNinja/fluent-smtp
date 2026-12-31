@@ -31,8 +31,9 @@ class Handler extends BaseHandler
 
         $result = $this->post('users/ping2', []);
 
-        if (is_wp_error($result)) {
-            $this->throwValidationException(['api_key' => ['required' => $result->get_error_message()]]);
+        if (is_wp_error($result) || Arr::get($result, 'PING') !== 'PONG!') {
+            $message = is_wp_error($result) ? $result->get_error_message() : __('Unexpected response from Mandrill.', 'fluent-smtp');
+            $this->throwValidationException(['api_key' => ['required' => $message]]);
         }
 
         return true;
