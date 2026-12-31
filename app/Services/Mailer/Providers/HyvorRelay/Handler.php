@@ -103,12 +103,17 @@ class Handler extends BaseHandler
 
         // A map, so the last value wins when a header repeats.
         foreach ($this->getCustomHeaderList() as $header) {
-            if (!in_array(strtolower($header['key']), array_merge(self::BLOCKED_HEADERS, ['reply-to']), true)) {
+            // There is no Reply-To field, and the header takes one address.
+            if (strtolower($header['key']) === 'reply-to') {
+                $header = ['key' => 'Reply-To', 'value' => trim(self::splitAddressList($header['value'])[0])];
+            }
+
+            if (!in_array(strtolower($header['key']), self::BLOCKED_HEADERS, true)) {
                 $body['headers'][$header['key']] = $header['value'];
             }
         }
 
-        // There is no Reply-To field, and the header takes one address.
+        // PHPMailer's own Reply-To list goes before a Reply-To added as a custom header.
         if ($replyTo = $this->getHeader('reply-to')) {
             $replyTo = reset($replyTo);
             $body['headers']['Reply-To'] = self::formatQuotedAddress($replyTo['email'], Arr::get($replyTo, 'name', ''));

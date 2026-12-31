@@ -177,6 +177,19 @@ return function () {
         FsmtpTest::assertSame(['List-Unsubscribe' => '<https://example.test/u>'], $requests[0]['body']['headers'], 'headers');
     });
 
+    FsmtpTest::case('Hyvor Relay gets one Reply-To address when it was added as a custom header', function () use ($run, $ok) {
+        $requests = $run([$ok, $ok], function ($handler, $mailer) {
+            $mailer->addCustomHeader('reply-to', '"Desk, Help" <custom@example.test>, second@example.test');
+            FsmtpTest::assert($handler->send(), 'custom header accepted');
+
+            $mailer->addReplyTo('reply@example.test');
+            FsmtpTest::assert($handler->send(), 'both accepted');
+        });
+
+        FsmtpTest::assertSame(['Reply-To' => '"Desk, Help" <custom@example.test>'], $requests[0]['body']['headers'], 'custom header only');
+        FsmtpTest::assertSame(['Reply-To' => 'reply@example.test'], $requests[1]['body']['headers'], 'the Reply-To list wins');
+    });
+
     FsmtpTest::case('Hyvor Relay gets the sender name in UTF-8 when the email is in ISO-8859-1', function () use ($run, $ok, $settings) {
         $requests = $run([$ok, $ok], function ($handler, $mailer) use ($settings) {
             $mailer->CharSet = 'ISO-8859-1';
