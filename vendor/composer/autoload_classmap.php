@@ -88,6 +88,7 @@ return array(
     'FluentMail\\App\\Services\\Mailer\\Providers\\SparkPost\\ValidatorTrait' => $baseDir . '/app/Services/Mailer/Providers/SparkPost/ValidatorTrait.php',
     'FluentMail\\App\\Services\\Mailer\\Providers\\ToSend\\Handler' => $baseDir . '/app/Services/Mailer/Providers/ToSend/Handler.php',
     'FluentMail\\App\\Services\\Mailer\\Providers\\ToSend\\ValidatorTrait' => $baseDir . '/app/Services/Mailer/Providers/ToSend/ValidatorTrait.php',
+    'FluentMail\\App\\Services\\Mailer\\Providers\\ZeptoMail\\Handler' => $baseDir . '/app/Services/Mailer/Providers/ZeptoMail/Handler.php',
     'FluentMail\\App\\Services\\Mailer\\ValidatorTrait' => $baseDir . '/app/Services/Mailer/ValidatorTrait.php',
     'FluentMail\\App\\Services\\MicrosoftTokenTransport' => $baseDir . '/app/Services/MicrosoftTokenTransport.php',
     'FluentMail\\App\\Services\\NotificationHelper' => $baseDir . '/app/Services/NotificationHelper.php',

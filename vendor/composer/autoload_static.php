@@ -108,6 +108,7 @@ class ComposerStaticInit9b719a7d374be78de74c2068943692fe
         'FluentMail\\App\\Services\\Mailer\\Providers\\SparkPost\\ValidatorTrait' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/SparkPost/ValidatorTrait.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\ToSend\\Handler' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/ToSend/Handler.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\ToSend\\ValidatorTrait' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/ToSend/ValidatorTrait.php',
+        'FluentMail\\App\\Services\\Mailer\\Providers\\ZeptoMail\\Handler' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/ZeptoMail/Handler.php',
         'FluentMail\\App\\Services\\Mailer\\ValidatorTrait' => __DIR__ . '/../..' . '/app/Services/Mailer/ValidatorTrait.php',
         'FluentMail\\App\\Services\\MicrosoftTokenTransport' => __DIR__ . '/../..' . '/app/Services/MicrosoftTokenTransport.php',
         'FluentMail\\App\\Services\\NotificationHelper' => __DIR__ . '/../..' . '/app/Services/NotificationHelper.php',

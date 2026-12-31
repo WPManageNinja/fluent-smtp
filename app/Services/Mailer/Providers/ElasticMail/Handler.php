@@ -156,15 +156,6 @@ class Handler extends BaseHandler
         return $this->handleResponse($this->response);
     }
 
-    // Whether setFrom() took the sender name from the connection settings.
-    protected function senderNameFromSettings()
-    {
-        $name = (string) $this->getSetting('sender_name');
-
-        return $name !== '' && (string) $this->getParam('sender_name') === $name
-            && ($this->getSetting('force_from_name') == 'yes' || $this->phpMailer->FromName == 'WordPress' || $this->phpMailer->FromName === $name);
-    }
-
     /**
      * v4 answers an error with {"Error": "..."}; some statuses (409, 503) may
      * come without a body.
