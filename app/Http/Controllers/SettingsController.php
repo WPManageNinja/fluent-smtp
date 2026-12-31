@@ -117,14 +117,20 @@ class SettingsController extends Controller
 
             $data['connection'] = SecretMasker::resolve($data['connection'], $storedConnection);
 
-            ConnectionSaver::save($data['connection'], (string) Arr::get($data, 'connection_key', ''));
+            // The switch goes in the same write as the connection, so no email can use the connection before Email Simulation is on.
+            $switchOn = function ($stored) {
+                $stored['misc']['simulate_emails'] = 'yes';
+                return $stored;
+            };
 
             if ($simulate) {
-                // Only the switch is written: settings come back from a read decoded, and are not written back.
-                $stored = get_option('fluentmail-settings');
-                $stored['misc']['simulate_emails'] = 'yes';
-                update_option('fluentmail-settings', $stored);
-                fluentMailGetSettings([], false);
+                add_filter('pre_update_option_fluentmail-settings', $switchOn);
+            }
+
+            try {
+                ConnectionSaver::save($data['connection'], (string) Arr::get($data, 'connection_key', ''));
+            } finally {
+                remove_filter('pre_update_option_fluentmail-settings', $switchOn);
             }
 
             return $this->sendSuccess([

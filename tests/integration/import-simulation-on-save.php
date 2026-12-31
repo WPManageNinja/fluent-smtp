@@ -84,6 +84,35 @@ return function () {
         }
     });
 
+    FsmtpTest::case('the connection is never stored without the Email Simulation it was accepted with', function () use ($withSettings, $smtp) {
+        foreach (['settings stored before' => false, 'the first save of a site' => true] as $label => $isFirst) {
+            $withSettings([], function () use ($smtp, $label, $isFirst) {
+                if ($isFirst) {
+                    delete_option('fluentmail-settings');
+                    fluentMailGetSettings([], false);
+                }
+
+                $writes = [];
+                // The new settings are the second argument of both hooks.
+                $record = function ($optionOrOld, $new) use (&$writes) {
+                    $writes[] = [current_action(), count($new['connections']), isset($new['misc']['simulate_emails']) ? $new['misc']['simulate_emails'] : null];
+                };
+                add_action('add_option_fluentmail-settings', $record, 10, 2);
+                add_action('update_option_fluentmail-settings', $record, 10, 2);
+
+                try {
+                    $result = FsmtpTest::ajax('POST', '/settings', ['connection' => $smtp(FsmtpTest::uniq('import-simulate') . '@example.test'), 'connection_key' => 'false', 'simulate_emails' => 'yes']);
+                } finally {
+                    remove_action('add_option_fluentmail-settings', $record, 10);
+                    remove_action('update_option_fluentmail-settings', $record, 10);
+                }
+
+                FsmtpTest::assertSame(200, $result['status'], $label . ': HTTP status');
+                FsmtpTest::assertSame([[($isFirst ? 'add' : 'update') . '_option_fluentmail-settings', 1, 'yes']], $writes, $label . ': writes of the settings (hook, connections, Email Simulation)');
+            });
+        }
+    });
+
     FsmtpTest::case('the save the dashboard sends for an accepted offer: masked password and the request together', function () use ($withSettings) {
         // WP Mail SMTP's stored shape; a password that is not encrypted is read as typed.
         $source = function () {
@@ -191,6 +220,11 @@ return function () {
             FsmtpTest::assertSame(422, $result['status'], 'HTTP status');
             FsmtpTest::assertSame('no', $stored['misc']['simulate_emails'], 'stored switch');
             FsmtpTest::assertSame([], $stored['connections'], 'nothing stored');
+
+            // The request ends with the refused save; a later one that does not ask must not inherit the switch.
+            $later = FsmtpTest::ajax('POST', '/settings', ['connection' => $smtp(FsmtpTest::uniq('import-simulate') . '@example.test'), 'connection_key' => 'false']);
+            FsmtpTest::assertSame(200, $later['status'], 'a later save: HTTP status');
+            FsmtpTest::assertSame('no', fluentMailGetSettings([], false)['misc']['simulate_emails'], 'a later save: stored switch');
         });
     });
 };
