@@ -307,7 +307,7 @@ if (!function_exists('fluentMailSend')) {
      * `<img src="cid:my-image" alt="Image">`
      *
      * Note: embedded images go out inline on SMTP, Amazon SES, Gmail, Outlook,
-     * SendGrid, Mailgun, Postmark, SparkPost, SMTP2GO, Cloudflare, Zoho ZeptoMail
+     * SendGrid, Mailgun, Postmark, SparkPost, SMTP2GO, Cloudflare, Zoho CPaaS (ZeptoMail)
      * and toSend. Brevo and
      * Elastic Email have no inline field, but embed an image whose file name is
      * the HTML's cid (undocumented). Where the cid cannot be a file name, such as

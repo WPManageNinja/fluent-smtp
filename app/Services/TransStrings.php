@@ -460,7 +460,7 @@ class TransStrings
             'Your SMTP password will be stored as readable text in the database. Only turn this on if a security plugin on this site rotates the WordPress SALT keys, which would otherwise invalidate the encrypted value.' => __('Your SMTP password will be stored as readable text in the database. Only turn this on if a security plugin on this site rotates the WordPress SALT keys, which would otherwise invalidate the encrypted value.', 'fluent-smtp'),
             'Your Secret Key will be stored as readable text in the database. Only turn this on if a security plugin on this site rotates the WordPress SALT keys, which would otherwise invalidate the encrypted value.' => __('Your Secret Key will be stored as readable text in the database. Only turn this on if a security plugin on this site rotates the WordPress SALT keys, which would otherwise invalidate the encrypted value.', 'fluent-smtp'),
             'Zoho Data Center' => __('Zoho Data Center', 'fluent-smtp'),
-            'Zoho ZeptoMail API Settings' => __('Zoho ZeptoMail API Settings', 'fluent-smtp'),
+            'Zoho CPaaS (ZeptoMail) API Settings' => __('Zoho CPaaS (ZeptoMail) API Settings', 'fluent-smtp'),
             '__ABOUT_BY' => __('FluentSMTP is free, and it will stay free. That is our pledge to the WordPress community, from WPManageNinja LLC.', 'fluent-smtp'),
             '__ABOUT_COMMUNITY' => __('We build FluentSMTP in the open, and what our users tell us is what we build next.', 'fluent-smtp'),
             '__ABOUT_INTRO' => __('is a free, open-source WordPress plugin. It connects your site to the email service you already use, so the mail WordPress sends is delivered rather than dropped.', 'fluent-smtp'),

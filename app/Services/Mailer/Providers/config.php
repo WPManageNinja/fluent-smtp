@@ -453,14 +453,14 @@ return [
         ],
         'zeptomail'   => [
             'key'      => 'zeptomail',
-            'title'    => 'Zoho ZeptoMail',
+            'title'    => 'Zoho CPaaS (ZeptoMail)',
             'image'    => fluentMailAssetUrl('images/provider-zeptomail.svg'),
             // Shown beside the form, as the steps to get the keys it asks for.
             'help'     => [
                 'title' => esc_html__('Get your Send Mail token', 'fluent-smtp'),
                 'doc'   => 'https://www.zoho.com/cpaas/help/api/api-home.html',
                 'steps' => [
-                    sprintf(esc_html__('In %s, add your sending domain and publish its DNS records. Wait until it is verified.', 'fluent-smtp'), '<a href="https://zeptomail.zoho.com/" target="_blank" rel="noopener">' . esc_html__('ZeptoMail', 'fluent-smtp') . '</a>'),
+                    sprintf(esc_html__('In %s, add your sending domain and publish its DNS records. Wait until it is verified.', 'fluent-smtp'), '<a href="https://cpaas.zoho.com/" target="_blank" rel="noopener">' . esc_html__('Zoho CPaaS', 'fluent-smtp') . '</a>'),
                     esc_html__('Open the Mail Agent of that domain. Under SMTP/API, copy the Send Mail token.', 'fluent-smtp'),
                     esc_html__('Paste it here, choose the data center of your Zoho account, and save.', 'fluent-smtp'),
                 ]

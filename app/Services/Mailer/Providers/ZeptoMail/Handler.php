@@ -35,7 +35,7 @@ class Handler extends BaseHandler
         $this->setSettings($connection);
 
         if (!$this->getSetting('api_key')) {
-            $this->throwValidationException(['api_key' => ['required' => __('ZeptoMail Send Mail token is required.', 'fluent-smtp')]]);
+            $this->throwValidationException(['api_key' => ['required' => __('Zoho CPaaS Send Mail token is required.', 'fluent-smtp')]]);
         }
     }
 
@@ -53,7 +53,7 @@ class Handler extends BaseHandler
         if (wp_remote_retrieve_response_code($response) === 401) {
             $this->throwValidationException([
                 'api_key' => [
-                    'required' => __('ZeptoMail does not accept this token. Check the token and the data center.', 'fluent-smtp')
+                    'required' => __('Zoho CPaaS does not accept this token. Check the token and the data center.', 'fluent-smtp')
                 ]
             ]);
         }
@@ -196,7 +196,7 @@ class Handler extends BaseHandler
             }
         }
 
-        return __('Unexpected response from ZeptoMail.', 'fluent-smtp');
+        return __('Unexpected response from Zoho CPaaS.', 'fluent-smtp');
     }
 
     protected function getEndpoint()
