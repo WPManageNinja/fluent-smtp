@@ -117,7 +117,13 @@ class Handler extends BaseHandler
             $body['attachments'] = $attachments;
         }
 
-        return self::toUtf8($body, $this->phpMailer->CharSet, ['content']);
+        // A sender name from the connection settings is in the site's charset, not the message's.
+        $charset = $this->phpMailer->CharSet;
+        $fromCharset = $this->senderNameFromSettings() ? (string) get_option('blog_charset') : $charset;
+        $body = self::toUtf8($body, $charset, ['content', 'from']);
+        $body['from'] = self::toUtf8($body['from'], $fromCharset);
+
+        return $body;
     }
 
     protected function formatRecipients($recipients)
