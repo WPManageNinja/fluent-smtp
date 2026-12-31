@@ -242,6 +242,7 @@ class TransStrings
             'Loading connection details...' => __('Loading connection details...', 'fluent-smtp'),
             'Log Emails' => __('Log Emails', 'fluent-smtp'),
             'Logging' => __('Logging', 'fluent-smtp'),
+            'Mailchimp Transactional (Mandrill) API Settings' => __('Mailchimp Transactional (Mandrill) API Settings', 'fluent-smtp'),
             'Mailgun API Settings' => __('Mailgun API Settings', 'fluent-smtp'),
             'Manage' => __('Manage', 'fluent-smtp'),
             'Manage Additional Senders' => __('Manage Additional Senders', 'fluent-smtp'),
