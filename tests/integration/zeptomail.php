@@ -98,6 +98,7 @@ return function () {
     FsmtpTest::case('ZeptoMail refuses a wrong key only', function () use ($checkErrors) {
         FsmtpTest::assertSame(['api_key'], $checkErrors([401, ['error' => ['code' => 'TM_4001', 'details' => [['code' => 'SERR_157', 'message' => 'Invalid API Token found']], 'message' => 'Access Denied']]]), 'wrong token or data center');
         FsmtpTest::assertSame([], $checkErrors([400, ['error' => ['code' => 'TM_3201', 'details' => [['code' => 'GE_102', 'message' => 'Mandatory field missing']], 'message' => 'Mandatory']]]), 'valid token');
+        FsmtpTest::assertSame(['api_key'], $checkErrors([503, null]), 'service down, so the key is not checked');
     });
 
     FsmtpTest::case('ZeptoMail sends a plain-text email', function () use ($run, $ok) {
@@ -159,11 +160,25 @@ return function () {
     });
 
     FsmtpTest::case('ZeptoMail gets a placeholder for an empty subject', function () use ($run, $ok) {
-        $requests = $run([$ok], function ($handler, $mailer) {
+        $requests = $run([$ok, $ok], function ($handler, $mailer) {
             $mailer->Subject = '';
             FsmtpTest::assert($handler->send(), 'accepted');
+
+            // A translation is in UTF-8, whatever the email is in.
+            $translate = function ($translation, $text) {
+                return $text === '(no subject)' ? '(kein Betreff für Sie)' : $translation;
+            };
+            add_filter('gettext', $translate, 10, 2);
+            $mailer->CharSet = 'ISO-8859-1';
+            try {
+                FsmtpTest::assert($handler->send(), 'translated accepted');
+            } finally {
+                remove_filter('gettext', $translate, 10);
+            }
         });
+
         FsmtpTest::assertSame('(no subject)', $requests[0]['body']['subject'], 'subject');
+        FsmtpTest::assertSame('(kein Betreff für Sie)', $requests[1]['body']['subject'], 'translated subject');
     });
 
     FsmtpTest::case('ZeptoMail accepts a token pasted with its prefix', function () use ($run, $ok, $settings) {
@@ -188,5 +203,18 @@ return function () {
         FsmtpTest::assertSame(['address' => 'sender@example.test', 'name' => 'Zoë'], $requests[0]['body']['from'], 'name from the email');
         FsmtpTest::assertSame(['address' => 'sender@example.test', 'name' => 'Café'], $requests[1]['body']['from'], 'name from the settings');
         FsmtpTest::assertSame('Résumé', $requests[1]['body']['subject'], 'subject');
+    });
+
+    FsmtpTest::case('ZeptoMail does not get another image under a content ID the HTML uses', function () use ($run, $ok) {
+        $requests = $run([$ok], function ($handler, $mailer) {
+            $mailer->isHTML(true);
+            $mailer->Body = '<img src="cid:logo1">';
+            $mailer->addStringEmbeddedImage('other', 'logo"1', 'other.png', 'base64', 'image/png');
+            $mailer->addStringEmbeddedImage('photo', 'photo', 'photo.png', 'base64', 'image/png');
+            FsmtpTest::assert($handler->send(), 'accepted');
+        });
+
+        FsmtpTest::assertSame(['photo'], array_column($requests[0]['body']['inline_images'], 'cid'), 'embedded');
+        FsmtpTest::assertSame(['other.png'], array_column($requests[0]['body']['attachments'], 'name'), 'sent as a normal attachment');
     });
 };

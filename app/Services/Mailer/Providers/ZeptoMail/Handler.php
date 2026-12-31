@@ -50,12 +50,19 @@ class Handler extends BaseHandler
             'body'    => '{}',
         ]);
 
-        if (wp_remote_retrieve_response_code($response) === 401) {
+        $code = wp_remote_retrieve_response_code($response);
+
+        if ($code === 401) {
             $this->throwValidationException([
                 'api_key' => [
                     'required' => __('Zoho CPaaS does not accept this token. Check the token and the data center.', 'fluent-smtp')
                 ]
             ]);
+        }
+
+        if ($code !== 400) {
+            $message = is_wp_error($response) ? $response->get_error_message() : $this->getErrorMessage(json_decode(wp_remote_retrieve_body($response), true));
+            $this->throwValidationException(['api_key' => ['required' => $message]]);
         }
 
         return true;
@@ -80,8 +87,7 @@ class Handler extends BaseHandler
                 'name'  => $this->getParam('sender_name'),
             ]),
             'to'      => $this->formatRecipients($this->getParam('to')),
-            // ZeptoMail refuses an email without a subject.
-            'subject' => trim($this->getSubject()) === '' ? __('(no subject)', 'fluent-smtp') : $this->getSubject(),
+            'subject' => $this->getSubject(),
         ];
 
         foreach (['cc', 'bcc'] as $field) {
@@ -115,6 +121,11 @@ class Handler extends BaseHandler
         $fromCharset = $this->senderNameFromSettings() ? (string) get_option('blog_charset') : $charset;
         $body = self::toUtf8(array_merge($body, $this->getAttachments()), $charset, ['content', 'from']);
         $body['from'] = self::toUtf8($body['from'], $fromCharset);
+
+        // ZeptoMail refuses an email without a subject. The translation is in UTF-8 already.
+        if (trim($body['subject']) === '') {
+            $body['subject'] = __('(no subject)', 'fluent-smtp');
+        }
 
         return $body;
     }
@@ -157,7 +168,8 @@ class Handler extends BaseHandler
                 'content'   => base64_encode($file),
             ];
 
-            if ($contentIds[$key] !== '') {
+            // inlineContentIds() removes some characters. The HTML does not refer to an ID it changed.
+            if ($contentIds[$key] !== '' && $contentIds[$key] === (string) $attachment[7]) {
                 $data['inline_images'][] = $row + ['cid' => $contentIds[$key]];
             } else {
                 $data['attachments'][] = $row;
