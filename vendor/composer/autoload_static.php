@@ -86,6 +86,7 @@ class ComposerStaticInit9b719a7d374be78de74c2068943692fe
         'FluentMail\\App\\Services\\Mailer\\Providers\\ElasticMail\\ValidatorTrait' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/ElasticMail/ValidatorTrait.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\Factory' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/Factory.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\Gmail\\Handler' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/Gmail/Handler.php',
+        'FluentMail\\App\\Services\\Mailer\\Providers\\Lettermint\\Handler' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/Lettermint/Handler.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\Mailgun\\Handler' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/Mailgun/Handler.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\Mailgun\\ValidatorTrait' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/Mailgun/ValidatorTrait.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\Outlook\\API' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/Outlook/API.php',

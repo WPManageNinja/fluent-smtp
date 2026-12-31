@@ -451,6 +451,30 @@ return [
                 'key_store'       => 'db'
             ]
         ],
+        'lettermint'  => [
+            'key'      => 'lettermint',
+            'title'    => 'Lettermint',
+            'image'    => fluentMailAssetUrl('images/provider-lettermint.svg'),
+            // Shown beside the form, as the steps to get the keys it asks for.
+            'help'     => [
+                'title' => esc_html__('Get your API token', 'fluent-smtp'),
+                'doc'   => 'https://lettermint.co/docs/quickstart',
+                'steps' => [
+                    sprintf(esc_html__('In the %s, add your sending domain and publish its DNS records. Wait until it is verified.', 'fluent-smtp'), '<a href="https://app.lettermint.co/" target="_blank" rel="noopener">' . esc_html__('Lettermint dashboard', 'fluent-smtp') . '</a>'),
+                    esc_html__('Open your project and copy its API token.', 'fluent-smtp'),
+                    esc_html__('Paste it here and save. The From Email must be on the verified domain.', 'fluent-smtp'),
+                ]
+            ],
+            'provider' => 'Lettermint',
+            'options'  => [
+                'sender_name'        => '',
+                'sender_email'       => '',
+                'force_from_name'    => 'no',
+                'api_key'            => '',
+                'key_store'          => 'db',
+                'disable_encryption' => 'no'
+            ]
+        ],
         'default'     => [
             'key'      => 'default',
             'title'    => __('PHP mail()', 'fluent-smtp'),

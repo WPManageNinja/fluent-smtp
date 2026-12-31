@@ -237,6 +237,7 @@ class TransStrings
             'Leave a review on WordPress.org' => __('Leave a review on WordPress.org', 'fluent-smtp'),
             'Leave empty unless your Entra app registration is single-tenant. Paste the Directory (tenant) ID from the app overview page, or a verified domain such as contoso.onmicrosoft.com. Use organizations to allow any work or school account but no personal Microsoft accounts, or consumers if the app registration only allows personal Microsoft accounts such as outlook.com or hotmail.com.' => __('Leave empty unless your Entra app registration is single-tenant. Paste the Directory (tenant) ID from the app overview page, or a verified domain such as contoso.onmicrosoft.com. Use organizations to allow any work or school account but no personal Microsoft accounts, or consumers if the app registration only allows personal Microsoft accounts such as outlook.com or hotmail.com.', 'fluent-smtp'),
             'Less' => __('Less', 'fluent-smtp'),
+            'Lettermint API Settings' => __('Lettermint API Settings', 'fluent-smtp'),
             'Light' => __('Light', 'fluent-smtp'),
             'Line chart' => __('Line chart', 'fluent-smtp'),
             'Loading connection details...' => __('Loading connection details...', 'fluent-smtp'),

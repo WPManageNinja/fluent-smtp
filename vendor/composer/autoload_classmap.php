@@ -66,6 +66,7 @@ return array(
     'FluentMail\\App\\Services\\Mailer\\Providers\\ElasticMail\\ValidatorTrait' => $baseDir . '/app/Services/Mailer/Providers/ElasticMail/ValidatorTrait.php',
     'FluentMail\\App\\Services\\Mailer\\Providers\\Factory' => $baseDir . '/app/Services/Mailer/Providers/Factory.php',
     'FluentMail\\App\\Services\\Mailer\\Providers\\Gmail\\Handler' => $baseDir . '/app/Services/Mailer/Providers/Gmail/Handler.php',
+    'FluentMail\\App\\Services\\Mailer\\Providers\\Lettermint\\Handler' => $baseDir . '/app/Services/Mailer/Providers/Lettermint/Handler.php',
     'FluentMail\\App\\Services\\Mailer\\Providers\\Mailgun\\Handler' => $baseDir . '/app/Services/Mailer/Providers/Mailgun/Handler.php',
     'FluentMail\\App\\Services\\Mailer\\Providers\\Mailgun\\ValidatorTrait' => $baseDir . '/app/Services/Mailer/Providers/Mailgun/ValidatorTrait.php',
     'FluentMail\\App\\Services\\Mailer\\Providers\\Outlook\\API' => $baseDir . '/app/Services/Mailer/Providers/Outlook/API.php',
