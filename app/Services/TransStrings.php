@@ -216,6 +216,8 @@ class TransStrings
             'How long a logged email is kept before FluentSMTP deletes it automatically.' => __('How long a logged email is kept before FluentSMTP deletes it automatically.', 'fluent-smtp'),
             'How to create a Slack webhook' => __('How to create a Slack webhook', 'fluent-smtp'),
             'How to create a Teams webhook' => __('How to create a Teams webhook', 'fluent-smtp'),
+            'Hyvor Relay API Settings' => __('Hyvor Relay API Settings', 'fluent-smtp'),
+            'Hyvor Relay URL' => __('Hyvor Relay URL', 'fluent-smtp'),
             'I have sent the code' => __('I have sent the code', 'fluent-smtp'),
             'If you find an issue or have a suggestion please ' => __('If you find an issue or have a suggestion please ', 'fluent-smtp'),
             'If you have a minute, please ' => __('If you have a minute, please ', 'fluent-smtp'),
