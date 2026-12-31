@@ -97,7 +97,7 @@ return function () {
     FsmtpTest::case('Mandrill refuses a wrong key only', function () use ($checkErrors) {
         FsmtpTest::assertSame(['api_key'], $checkErrors([401, ['status' => 'error', 'code' => 401, 'name' => 'Invalid_Key', 'message' => 'Invalid API key']]), 'wrong key');
         FsmtpTest::assertSame([], $checkErrors([200, ['PING' => 'PONG!']]), 'valid key');
-        FsmtpTest::assertSame([], $checkErrors([503, null]), 'service down');
+        FsmtpTest::assertSame(['api_key'], $checkErrors([503, null]), 'service down, so the key is not checked');
     });
 
     FsmtpTest::case('Mandrill sends a plain-text email', function () use ($run, $ok) {
@@ -189,5 +189,29 @@ return function () {
         FsmtpTest::assertSame('Zoë', $requests[0]['body']['message']['from_name'], 'name from the email');
         FsmtpTest::assertSame('Café', $requests[1]['body']['message']['from_name'], 'name from the settings');
         FsmtpTest::assertSame('Résumé', $requests[1]['body']['message']['subject'], 'subject');
+    });
+
+    FsmtpTest::case('Mandrill gets a Reply-To that was added as a custom header', function () use ($run, $ok) {
+        $requests = $run([$ok, $ok], function ($handler, $mailer) {
+            $mailer->addCustomHeader('Reply-To', 'custom@example.test');
+            FsmtpTest::assert($handler->send(), 'custom header accepted');
+
+            $mailer->addReplyTo('reply@example.test');
+            FsmtpTest::assert($handler->send(), 'both accepted');
+        });
+
+        FsmtpTest::assertSame(['Reply-To' => 'custom@example.test'], $requests[0]['body']['message']['headers'], 'custom header only');
+        FsmtpTest::assertSame(['Reply-To' => 'reply@example.test'], $requests[1]['body']['message']['headers'], 'the Reply-To list wins');
+    });
+
+    FsmtpTest::case('Mandrill embeds an image whose type is in capitals', function () use ($run, $ok) {
+        $requests = $run([$ok], function ($handler, $mailer) {
+            $mailer->isHTML(true);
+            $mailer->Body = '<img src="cid:logo">';
+            $mailer->addStringEmbeddedImage('image', 'logo', 'logo.png', 'base64', 'IMAGE/PNG');
+            FsmtpTest::assert($handler->send(), 'accepted');
+        });
+
+        FsmtpTest::assertSame([['type' => 'image/png', 'name' => 'logo', 'content' => base64_encode('image')]], $requests[0]['body']['message']['images'], 'images');
     });
 };

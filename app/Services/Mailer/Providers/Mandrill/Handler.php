@@ -31,8 +31,7 @@ class Handler extends BaseHandler
 
         $result = $this->post('users/ping2', []);
 
-        // A failed connection does not say that the key is wrong.
-        if (is_wp_error($result) && Arr::get((array) $result->get_error_data(), 'name') === 'Invalid_Key') {
+        if (is_wp_error($result)) {
             $this->throwValidationException(['api_key' => ['required' => $result->get_error_message()]]);
         }
 
@@ -65,15 +64,18 @@ class Handler extends BaseHandler
             'preserve_recipients' => true,
         ];
 
+        $replyTo = $this->getHeader('reply-to');
+
         // A map, so the last value wins when a header repeats.
         foreach ($this->getCustomHeaderList() as $header) {
-            if (strtolower($header['key']) !== 'reply-to') {
+            // PHPMailer's own Reply-To list goes before a Reply-To added as a custom header.
+            if (!$replyTo || strtolower($header['key']) !== 'reply-to') {
                 $message['headers'][$header['key']] = $header['value'];
             }
         }
 
         // There is no Reply-To field.
-        if ($replyTo = $this->getHeader('reply-to')) {
+        if ($replyTo) {
             $message['headers']['Reply-To'] = implode(', ', array_map(function ($address) {
                 return self::formatQuotedAddress($address['email'], Arr::get($address, 'name', ''));
             }, $replyTo));
@@ -126,7 +128,7 @@ class Handler extends BaseHandler
             }
 
             $row = [
-                'type'    => self::attachmentType($attachment),
+                'type'    => strtolower(self::attachmentType($attachment)),
                 'name'    => self::attachmentName($attachment),
                 'content' => base64_encode($file),
             ];
