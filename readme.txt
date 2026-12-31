@@ -34,6 +34,7 @@ Our parent company <a title="WP Manage Ninja" href="https://wpmanageninja.com">W
 * Outlook / Office 365 / Microsoft 365 (OAuth API)
 * SendGrid (API)
 * Mailgun (API)
+* MailerSend (API)
 * Cloudflare Email Sending (API)
 * toSend (API)
 * Brevo, formerly Sendinblue (API)
@@ -134,6 +135,9 @@ SMTP2GO handles both transactional and marketing mail, with per-message statisti
 
 == 🎉 Cloudflare Email API Connection ==
 Send WordPress emails through **Cloudflare Email Sending** using their native REST API. If your domain is already on Cloudflare, you can send transactional email directly from Cloudflare's edge network, fast, reliable, and with built-in SPF/DKIM/DMARC. FluentSMTP handles the full request shape, including attachments, CC/BCC, Reply-To, and custom headers. The API token is checked when you save it and again on the connection screen, so a bad token is reported before an email needs it.
+
+== 🎉 MailerSend API Connection ==
+Connect your site to **MailerSend** with an API token. A token with sending access only is enough. FluentSMTP carries attachments, embedded images, CC/BCC and one Reply-To address across. MailerSend accepts custom headers on its Professional and Enterprise plans; on other plans FluentSMTP sends the email without them and says so in the log.
 
 == 🎉 toSend Email Sending Provider ==
 **toSend** is a modern transactional email service with a simple API, per-domain analytics, and fast delivery. FluentSMTP ships a native toSend integration: paste your API key, set a verified From address, and you're sending in under a minute. Failed sends are logged with full payloads so you can resend or debug without leaving WordPress.

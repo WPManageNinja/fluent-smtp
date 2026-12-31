@@ -451,6 +451,31 @@ return [
                 'key_store'       => 'db'
             ]
         ],
+        'mailersend'  => [
+            'key'      => 'mailersend',
+            'title'    => 'MailerSend',
+            'image'    => fluentMailAssetUrl('images/provider-mailersend.svg'),
+            // Shown beside the form, as the steps to get the keys it asks for.
+            'help'     => [
+                'title' => esc_html__('Get your API token', 'fluent-smtp'),
+                'doc'   => 'https://www.mailersend.com/help/managing-api-tokens',
+                'steps' => [
+                    sprintf(esc_html__('In %s, add your sending domain and publish its DNS records. Wait until it is verified.', 'fluent-smtp'), '<a href="https://app.mailersend.com/domains" target="_blank" rel="noopener">' . esc_html__('MailerSend Domains', 'fluent-smtp') . '</a>'),
+                    sprintf(esc_html__('Open %s and create a token. Sending access is enough. It is shown only once.', 'fluent-smtp'), '<a href="https://app.mailersend.com/api-tokens" target="_blank" rel="noopener">' . esc_html__('API tokens', 'fluent-smtp') . '</a>'),
+                    esc_html__('Paste it here and save. The From Email must be on the verified domain.', 'fluent-smtp'),
+                    esc_html__('Custom headers need a Professional plan. On a lower plan emails are sent without them.', 'fluent-smtp'),
+                ]
+            ],
+            'provider' => 'MailerSend',
+            'options'  => [
+                'sender_name'        => '',
+                'sender_email'       => '',
+                'force_from_name'    => 'no',
+                'api_key'            => '',
+                'key_store'          => 'db',
+                'disable_encryption' => 'no'
+            ]
+        ],
         'default'     => [
             'key'      => 'default',
             'title'    => __('PHP mail()', 'fluent-smtp'),
