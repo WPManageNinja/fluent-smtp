@@ -191,14 +191,18 @@ return function () {
 
     FsmtpTest::case('Scaleway gets a Reply-To that was added as a custom header', function () use ($run, $ok) {
         $requests = $run([$ok, $ok], function ($handler, $mailer) {
-            $mailer->addCustomHeader('Reply-To', 'custom@example.test');
+            $mailer->addCustomHeader('Reply-To', '"Desk, Zoë" <custom@example.test>, second@example.test');
             FsmtpTest::assert($handler->send(), 'custom header accepted');
 
             $mailer->addReplyTo('reply@example.test');
             FsmtpTest::assert($handler->send(), 'both accepted');
         });
 
-        FsmtpTest::assertSame([['key' => 'Reply-To', 'value' => 'custom@example.test']], $requests[0]['body']['additional_headers'], 'custom header only');
+        $header = $requests[0]['body']['additional_headers'][0];
+        FsmtpTest::assertSame(1, count($requests[0]['body']['additional_headers']), 'one header');
+        FsmtpTest::assertSame('Reply-To', $header['key'], 'custom header only');
+        FsmtpTest::assertSame(1, preg_match('/^[\x20-\x7e]+ <custom@example\.test>, second@example\.test$/D', $header['value']), 'ASCII with the addresses intact: ' . $header['value']);
+        FsmtpTest::assertSame('Desk, Zoë <custom@example.test>, second@example.test', iconv_mime_decode($header['value'], 0, 'UTF-8'), 'name');
         FsmtpTest::assertSame([['key' => 'Reply-To', 'value' => 'reply@example.test']], $requests[1]['body']['additional_headers'], 'the Reply-To list wins');
     });
 

@@ -94,18 +94,27 @@ class Handler extends BaseHandler
             }
         }
 
-        $replyTo = $this->getHeader('reply-to');
+        $customReplyTo = [];
 
         foreach ($this->getCustomHeaderList() as $header) {
-            // PHPMailer's own Reply-To list goes before a Reply-To added as a custom header.
-            if (!$replyTo || strtolower($header['key']) !== 'reply-to') {
+            if (strtolower($header['key']) !== 'reply-to') {
                 $body['additional_headers'][] = $header;
+                continue;
+            }
+
+            foreach (self::splitAddressList($header['value']) as $address) {
+                $hasName = preg_match('/^(.*)<(.+)>\s*$/s', $address, $parts);
+                $customReplyTo[] = [
+                    'email' => trim($hasName ? $parts[2] : $address),
+                    'name'  => $hasName ? self::unquoteName(trim($parts[1])) : '',
+                ];
             }
         }
 
         // There is no Reply-To field. The header takes a comma-separated list.
         // Scaleway encodes a non-ASCII value as a whole, address included, so the names are encoded here.
-        if ($replyTo) {
+        // PHPMailer's own Reply-To list goes before a Reply-To added as a custom header.
+        if ($replyTo = $this->getHeader('reply-to') ?: $customReplyTo) {
             $body['additional_headers'][] = [
                 'key'   => 'Reply-To',
                 'value' => implode(', ', array_map(function ($address) {
