@@ -152,7 +152,10 @@ class Handler extends BaseHandler
     {
         $data = [];
         $attachments = $this->getParam('attachments');
-        $contentIds = self::inlineContentIds($attachments);
+        // The HTML does not refer to an ID that inlineContentId() has to change, so that image is not embedded.
+        $contentIds = self::inlineContentIds(array_filter($attachments, function ($attachment) {
+            return self::inlineContentId($attachment) === (string) Arr::get($attachment, 7, '');
+        }));
 
         foreach ($attachments as $key => $attachment) {
             try {
@@ -168,8 +171,7 @@ class Handler extends BaseHandler
                 'content'   => base64_encode($file),
             ];
 
-            // inlineContentIds() removes some characters. The HTML does not refer to an ID it changed.
-            if ($contentIds[$key] !== '' && $contentIds[$key] === (string) $attachment[7]) {
+            if (Arr::get($contentIds, $key, '') !== '') {
                 $data['inline_images'][] = $row + ['cid' => $contentIds[$key]];
             } else {
                 $data['attachments'][] = $row;

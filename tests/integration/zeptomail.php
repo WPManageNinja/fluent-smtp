@@ -210,11 +210,11 @@ return function () {
             $mailer->isHTML(true);
             $mailer->Body = '<img src="cid:logo1">';
             $mailer->addStringEmbeddedImage('other', 'logo"1', 'other.png', 'base64', 'image/png');
-            $mailer->addStringEmbeddedImage('photo', 'photo', 'photo.png', 'base64', 'image/png');
+            $mailer->addStringEmbeddedImage('logo', 'logo1', 'logo.png', 'base64', 'image/png');
             FsmtpTest::assert($handler->send(), 'accepted');
         });
 
-        FsmtpTest::assertSame(['photo'], array_column($requests[0]['body']['inline_images'], 'cid'), 'embedded');
+        FsmtpTest::assertSame(['logo1' => 'logo.png'], array_column($requests[0]['body']['inline_images'], 'name', 'cid'), 'embedded');
         FsmtpTest::assertSame(['other.png'], array_column($requests[0]['body']['attachments'], 'name'), 'sent as a normal attachment');
     });
 };
