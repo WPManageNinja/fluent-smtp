@@ -1,0 +1,198 @@
+<?php
+
+namespace FluentMail\App\Services\Mailer\Providers\Scaleway;
+
+use FluentMail\App\Services\Mailer\BaseHandler;
+use FluentMail\Includes\Support\Arr;
+
+class Handler extends BaseHandler
+{
+    /**
+     * Transactional Email runs in the Paris region only.
+     */
+    protected $url = 'https://api.scaleway.com/transactional-email/v1alpha1/regions/fr-par';
+
+    public function setSettings($settings)
+    {
+        if (Arr::get($settings, 'key_store') === 'wp_config') {
+            $settings['api_key']    = defined('FLUENTMAIL_SCALEWAY_API_KEY') ? FLUENTMAIL_SCALEWAY_API_KEY : '';
+            $settings['project_id'] = defined('FLUENTMAIL_SCALEWAY_PROJECT_ID') ? FLUENTMAIL_SCALEWAY_PROJECT_ID : Arr::get($settings, 'project_id');
+        }
+
+        return parent::setSettings($settings);
+    }
+
+    public function validateProviderInformation($connection)
+    {
+        $this->setSettings($connection);
+
+        $errors = [];
+
+        if (!$this->getSetting('api_key')) {
+            $errors['api_key']['required'] = __('Scaleway API secret key is required.', 'fluent-smtp');
+        }
+
+        if (!wp_is_uuid($this->getSetting('project_id'))) {
+            $errors['project_id']['required'] = __('Enter a valid Scaleway project ID.', 'fluent-smtp');
+        }
+
+        if ($errors) {
+            $this->throwValidationException($errors);
+        }
+    }
+
+    public function checkConnection($connection)
+    {
+        $this->setSettings($connection);
+
+        $response = wp_safe_remote_get($this->url . '/domains?project_id=' . rawurlencode($this->getSetting('project_id')), [
+            'timeout' => 15,
+            'headers' => $this->getRequestHeaders(),
+        ]);
+
+        // Only a 401 says the key is wrong. A key that can only send may not list domains.
+        if (wp_remote_retrieve_response_code($response) === 401) {
+            $this->throwValidationException(['api_key' => ['required' => __('Scaleway does not accept this secret key.', 'fluent-smtp')]]);
+        }
+
+        return true;
+    }
+
+    public function send()
+    {
+        if (!$this->preSend() || !$this->phpMailer->preSend()) {
+            return $this->handleResponse(new \WP_Error(422, __('Something went wrong.', 'fluent-smtp')));
+        }
+
+        $this->response = $this->request($this->getMessage());
+
+        return $this->handleResponse($this->response);
+    }
+
+    protected function getMessage()
+    {
+        $body = [
+            'project_id' => $this->getSetting('project_id'),
+            'from'       => $this->formatRecipient([
+                'email' => $this->getParam('sender_email'),
+                'name'  => $this->getParam('sender_name'),
+            ]),
+            'to'         => $this->formatRecipients($this->getParam('to')),
+            'subject'    => $this->getSubject(),
+        ];
+
+        foreach (['cc', 'bcc'] as $field) {
+            if ($addresses = $this->getHeader($field)) {
+                $body[$field] = $this->formatRecipients($addresses);
+            }
+        }
+
+        foreach ($this->getCustomHeaderList() as $header) {
+            if (strtolower($header['key']) !== 'reply-to') {
+                $body['additional_headers'][] = $header;
+            }
+        }
+
+        // There is no Reply-To field. The header takes a comma-separated list.
+        if ($replyTo = $this->getHeader('reply-to')) {
+            $body['additional_headers'][] = [
+                'key'   => 'Reply-To',
+                'value' => implode(', ', array_map(function ($address) {
+                    return self::formatQuotedAddress($address['email'], Arr::get($address, 'name', ''));
+                }, $replyTo)),
+            ];
+        }
+
+        if (in_array(strtolower($this->getHeader('content-type')), ['text/html', 'multipart/alternative'], true)) {
+            $body['html'] = $this->getParam('message');
+            if ((string) $this->getParam('alt_body') !== '') {
+                $body['text'] = $this->getParam('alt_body');
+            }
+        } else {
+            $body['text'] = $this->getParam('message');
+        }
+
+        if ($attachments = $this->getAttachments()) {
+            $body['attachments'] = $attachments;
+        }
+
+        return self::toUtf8($body, $this->phpMailer->CharSet, ['content']);
+    }
+
+    protected function formatRecipients($recipients)
+    {
+        return array_values(array_map([$this, 'formatRecipient'], $recipients));
+    }
+
+    protected function formatRecipient($recipient)
+    {
+        return array_filter([
+            'email' => $recipient['email'],
+            'name'  => (string) Arr::get($recipient, 'name', ''),
+        ], 'strlen');
+    }
+
+    protected function getAttachments()
+    {
+        $data = [];
+
+        // The API has no field to embed an image with, so an inline image goes out as an attachment.
+        foreach ($this->getParam('attachments') as $attachment) {
+            try {
+                $file = self::attachmentContent($attachment);
+            } catch (\Exception $e) {
+                $this->logAttachmentFailure('Scaleway', $e);
+                continue;
+            }
+
+            $data[] = [
+                'name'    => self::attachmentName($attachment),
+                'type'    => self::attachmentType($attachment),
+                'content' => base64_encode($file),
+            ];
+        }
+
+        return $data;
+    }
+
+    protected function request($body)
+    {
+        $response = wp_safe_remote_post($this->url . '/emails', array_merge($this->getDefaultParams(), [
+            'redirection' => 0,
+            'headers'     => $this->getRequestHeaders(),
+            'body'        => wp_json_encode($body),
+        ]));
+
+        if (is_wp_error($response)) {
+            return $response;
+        }
+
+        $code = wp_remote_retrieve_response_code($response);
+        $result = json_decode(wp_remote_retrieve_body($response), true);
+
+        // One entry for each recipient.
+        $ids = array_column((array) Arr::get((array) $result, 'emails'), 'id');
+
+        if ($code !== 200 || !$ids) {
+            return new \WP_Error($code ?: 400, $this->getErrorMessage($result), $result);
+        }
+
+        return ['id' => $ids[0], 'ids' => $ids];
+    }
+
+    protected function getErrorMessage($result)
+    {
+        $message = Arr::get((array) $result, 'message');
+
+        return $message && is_string($message) ? $message : __('Unexpected response from Scaleway.', 'fluent-smtp');
+    }
+
+    protected function getRequestHeaders()
+    {
+        return [
+            'X-Auth-Token' => $this->getSetting('api_key'),
+            'Content-Type' => 'application/json',
+            'Accept'       => 'application/json',
+        ];
+    }
+}

@@ -94,6 +94,7 @@ class ComposerStaticInit9b719a7d374be78de74c2068943692fe
         'FluentMail\\App\\Services\\Mailer\\Providers\\PepiPost\\ValidatorTrait' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/PepiPost/ValidatorTrait.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\Postmark\\Handler' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/Postmark/Handler.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\Postmark\\ValidatorTrait' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/Postmark/ValidatorTrait.php',
+        'FluentMail\\App\\Services\\Mailer\\Providers\\Scaleway\\Handler' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/Scaleway/Handler.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\SendGrid\\Handler' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/SendGrid/Handler.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\SendGrid\\ValidatorTrait' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/SendGrid/ValidatorTrait.php',
         'FluentMail\\App\\Services\\Mailer\\Providers\\SendInBlue\\Handler' => __DIR__ . '/../..' . '/app/Services/Mailer/Providers/SendInBlue/Handler.php',

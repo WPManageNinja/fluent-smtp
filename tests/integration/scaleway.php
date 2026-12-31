@@ -1,0 +1,160 @@
+<?php
+
+use FluentMail\App\Services\Mailer\Providers\Factory;
+use FluentMail\App\Services\Mailer\Providers\Scaleway\Handler;
+use FluentMail\Includes\Support\ValidationException;
+use PHPMailer\PHPMailer\PHPMailer;
+
+return function () {
+    FsmtpTest::requirePhpMailer();
+
+    $settings = [
+        'provider'     => 'scaleway',
+        'key_store'    => 'db',
+        'api_key'      => 'suite-key',
+        'project_id'   => '6170692e-7363-616c-6577-61792e636f6d',
+        'sender_email' => 'sender@example.test',
+    ];
+
+    /*
+     * Run $action on the real handler. Each request gets the next of $answers: [status, body, headers].
+     * Returns the requests, with their JSON decoded.
+     */
+    $run = function (array $answers, callable $action) use ($settings) {
+        $requests = [];
+        FsmtpTest::interceptHttp(function ($url, $args) use (&$requests, &$answers) {
+            $requests[] = [
+                'call'    => $args['method'] . ' ' . $url,
+                'headers' => $args['headers'],
+                'body'    => json_decode((string) $args['body'], true),
+            ];
+            $answer = array_shift($answers);
+
+            return [
+                'headers'  => isset($answer[2]) ? $answer[2] : [],
+                'body'     => $answer[1] === null ? '' : wp_json_encode($answer[1]),
+                'response' => ['code' => $answer[0], 'message' => ''],
+            ];
+        });
+
+        $redirect = FsmtpFactory::productionLogTableRedirect(FsmtpFactory::emailLogTable());
+        add_filter('query', $redirect, PHP_INT_MAX);
+        try {
+            $handler = fluentMail(Factory::class)->make('scaleway');
+            FsmtpTest::assert($handler instanceof Handler, 'Scaleway is registered');
+
+            $mailer = new PHPMailer(true);
+            $mailer->CharSet = 'UTF-8';
+            $mailer->setFrom('sender@example.test', 'Suite, Inc', false);
+            $mailer->addAddress('to@example.test', 'Zoë');
+            $mailer->Subject = 'Suite subject';
+            $mailer->Body = 'Plain text';
+            $action($handler->setSettings($settings)->setPhpMailer($mailer), $mailer);
+        } finally {
+            remove_filter('query', $redirect, PHP_INT_MAX);
+            FsmtpTest::interceptHttp();
+        }
+
+        return $requests;
+    };
+
+    /* The message of the exception a failed send ends in. */
+    $failure = function ($handler) {
+        try {
+            $handler->send();
+        } catch (\PHPMailer\PHPMailer\Exception $e) {
+            return $e->getMessage();
+        }
+
+        return FsmtpTest::fail('a failed send reported as sent');
+    };
+
+    $checkErrors = function (array $answer, array $change = []) use ($run, $settings) {
+        $errors = [];
+        $run([$answer], function ($handler) use ($settings, $change, &$errors) {
+            try {
+                $handler->checkConnection(array_merge($settings, $change));
+            } catch (ValidationException $e) {
+                $errors = array_keys($e->errors());
+            }
+        });
+
+        return $errors;
+    };
+
+    $ok = [200, ['emails' => [['id' => 'suite-id', 'status' => 'new']]]];
+
+    FsmtpTest::case('Scaleway asks for its missing settings', function () use ($settings) {
+        try {
+            (new Handler())->validateProviderInformation(array_merge($settings, ['api_key' => '', 'project_id' => 'my-project']));
+            FsmtpTest::fail('missing settings accepted');
+        } catch (ValidationException $e) {
+            FsmtpTest::assertSame(['api_key', 'project_id'], array_keys($e->errors()), 'fields with an error');
+        }
+
+        (new Handler())->validateProviderInformation($settings);
+    });
+
+    FsmtpTest::case('Scaleway refuses a wrong key, and accepts one that can only send', function () use ($checkErrors) {
+        FsmtpTest::assertSame(['api_key'], $checkErrors([401, ['message' => 'authentication is denied', 'type' => 'denied_authentication']]), 'wrong key');
+        FsmtpTest::assertSame([], $checkErrors([403, ['message' => 'insufficient permissions', 'type' => 'permissions_denied']]), 'sending permission only');
+        FsmtpTest::assertSame([], $checkErrors([200, ['domains' => []]]), 'full access');
+    });
+
+    FsmtpTest::case('Scaleway sends a plain-text email', function () use ($run, $ok) {
+        $requests = $run([$ok], function ($handler) {
+            FsmtpTest::assert($handler->send(), 'accepted');
+        });
+
+        FsmtpTest::assertSame('POST https://api.scaleway.com/transactional-email/v1alpha1/regions/fr-par/emails', $requests[0]['call'], 'endpoint');
+        FsmtpTest::assertSame('suite-key', $requests[0]['headers']['X-Auth-Token'], 'key');
+        FsmtpTest::assertSame([
+            'project_id' => '6170692e-7363-616c-6577-61792e636f6d',
+            'from'       => ['email' => 'sender@example.test', 'name' => 'Suite, Inc'],
+            'to'         => [['email' => 'to@example.test', 'name' => 'Zoë']],
+            'subject'    => 'Suite subject',
+            'text'       => 'Plain text',
+        ], $requests[0]['body'], 'request');
+    });
+
+    FsmtpTest::case('Scaleway gets every part of an HTML email', function () use ($run, $ok) {
+        $requests = $run([$ok], function ($handler, $mailer) {
+            $mailer->addAddress('second@example.test');
+            $mailer->addCC('cc@example.test', 'Copy');
+            $mailer->addBCC('bcc@example.test');
+            $mailer->addReplyTo('reply@example.test', 'Help Desk');
+            $mailer->addCustomHeader('X-Reference', 'ref');
+            $mailer->isHTML(true);
+            $mailer->Body = '<img src="cid:logo">';
+            $mailer->AltBody = 'Logo';
+            $mailer->addStringEmbeddedImage('image', 'logo', 'logo.png', 'base64', 'image/png');
+            $mailer->addStringAttachment("a\0b", 'sample.pdf', 'base64', 'application/pdf');
+            FsmtpTest::assert($handler->send(), 'accepted');
+        });
+
+        FsmtpTest::assertSame([
+            'project_id'         => '6170692e-7363-616c-6577-61792e636f6d',
+            'from'               => ['email' => 'sender@example.test', 'name' => 'Suite, Inc'],
+            'to'                 => [['email' => 'to@example.test', 'name' => 'Zoë'], ['email' => 'second@example.test']],
+            'subject'            => 'Suite subject',
+            'cc'                 => [['email' => 'cc@example.test', 'name' => 'Copy']],
+            'bcc'                => [['email' => 'bcc@example.test']],
+            'additional_headers' => [
+                ['key' => 'X-Reference', 'value' => 'ref'],
+                ['key' => 'Reply-To', 'value' => 'Help Desk <reply@example.test>'],
+            ],
+            'html'               => '<img src="cid:logo">',
+            'text'               => 'Logo',
+            'attachments'        => [
+                ['name' => 'logo.png', 'type' => 'image/png', 'content' => base64_encode('image')],
+                ['name' => 'sample.pdf', 'type' => 'application/pdf', 'content' => base64_encode("a\0b")],
+            ],
+        ], $requests[0]['body'], 'request');
+    });
+
+    FsmtpTest::case('Scaleway passes on why it refused an email', function () use ($run, $failure) {
+        $run([[400, ['message' => 'invalid argument(s)', 'type' => 'invalid_arguments']]], function ($handler) use ($failure) {
+            FsmtpTest::assertSame('invalid argument(s)', $failure($handler), 'reason');
+        });
+    });
+};
