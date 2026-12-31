@@ -315,7 +315,7 @@ if (!function_exists('fluentMailSend')) {
      * Brevo does this for every image whose cid is not already its file name.
      * Mailgun and SMTP2GO name an inline part by its cid, so they do the same for
      * such a cid, and send one they cannot rename as a normal attachment.
-     * PepiPost delivers an embedded image as a normal attachment.
+     * PepiPost and Scaleway deliver an embedded image as a normal attachment.
      *
      * @since 6.9.0 The `$embeds` parameter was added, matching WP core.
      *

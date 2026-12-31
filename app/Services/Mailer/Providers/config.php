@@ -451,6 +451,32 @@ return [
                 'key_store'       => 'db'
             ]
         ],
+        'scaleway'    => [
+            'key'      => 'scaleway',
+            'title'    => 'Scaleway Transactional Email',
+            'image'    => fluentMailAssetUrl('images/provider-scaleway.svg'),
+            // Shown beside the form, as the steps to get the keys it asks for.
+            'help'     => [
+                'title' => esc_html__('Get your API secret key', 'fluent-smtp'),
+                'doc'   => 'https://www.scaleway.com/en/docs/transactional-email/',
+                'steps' => [
+                    sprintf(esc_html__('In %s, add your sending domain and publish its DNS records. Wait until it shows Checked.', 'fluent-smtp'), '<a href="https://console.scaleway.com/transactional-email/domains" target="_blank" rel="noopener">' . esc_html__('Transactional Email', 'fluent-smtp') . '</a>'),
+                    esc_html__('Create an IAM API key that may send with Transactional Email, and copy its secret key.', 'fluent-smtp'),
+                    esc_html__('Copy the project ID from the settings of the project that has the domain.', 'fluent-smtp'),
+                    esc_html__('Scaleway refuses an email with a subject under 10 characters.', 'fluent-smtp'),
+                ]
+            ],
+            'provider' => 'Scaleway',
+            'options'  => [
+                'sender_name'        => '',
+                'sender_email'       => '',
+                'force_from_name'    => 'no',
+                'api_key'            => '',
+                'project_id'         => '',
+                'key_store'          => 'db',
+                'disable_encryption' => 'no'
+            ]
+        ],
         'default'     => [
             'key'      => 'default',
             'title'    => __('PHP mail()', 'fluent-smtp'),
