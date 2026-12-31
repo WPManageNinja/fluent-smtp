@@ -34,9 +34,16 @@ class Handler extends BaseHandler
             'headers' => $this->getRequestHeaders(),
         ]);
 
-        // Only a 401 says the token is wrong. A token with sending access only may not list domains.
-        if (wp_remote_retrieve_response_code($response) === 401) {
+        $code = wp_remote_retrieve_response_code($response);
+
+        if ($code === 401) {
             $this->throwValidationException(['api_key' => ['required' => __('MailerSend does not accept this API token.', 'fluent-smtp')]]);
+        }
+
+        // A token with sending access only may not list domains, and gets a 403.
+        if (!in_array($code, [200, 403], true)) {
+            $message = is_wp_error($response) ? $response->get_error_message() : $this->getErrorMessage(json_decode(wp_remote_retrieve_body($response), true));
+            $this->throwValidationException(['api_key' => ['required' => $message]]);
         }
 
         return true;
@@ -79,8 +86,7 @@ class Handler extends BaseHandler
                 'name'  => $this->getParam('sender_name'),
             ]),
             'to'      => $this->formatRecipients($this->getParam('to')),
-            // MailerSend refuses an email without a subject.
-            'subject' => trim($this->getSubject()) === '' ? __('(no subject)', 'fluent-smtp') : $this->getSubject(),
+            'subject' => $this->getSubject(),
         ];
 
         foreach (['cc', 'bcc'] as $field) {
@@ -118,6 +124,11 @@ class Handler extends BaseHandler
         $fromCharset = $this->senderNameFromSettings() ? (string) get_option('blog_charset') : $charset;
         $body = self::toUtf8($body, $charset, ['content', 'from']);
         $body['from'] = self::toUtf8($body['from'], $fromCharset);
+
+        // MailerSend refuses an email without a subject. The translation is in UTF-8 already.
+        if (trim($body['subject']) === '') {
+            $body['subject'] = __('(no subject)', 'fluent-smtp');
+        }
 
         return $body;
     }
