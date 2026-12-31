@@ -451,6 +451,31 @@ return [
                 'key_store'       => 'db'
             ]
         ],
+        'hyvorrelay'  => [
+            'key'      => 'hyvorrelay',
+            'title'    => 'Hyvor Relay',
+            'image'    => fluentMailAssetUrl('images/provider-hyvor-relay.svg'),
+            // Shown beside the form, as the steps to get the keys it asks for.
+            'help'     => [
+                'title' => esc_html__('Get your API key', 'fluent-smtp'),
+                'doc'   => 'https://hyvor.com/relay/docs/send-emails',
+                'steps' => [
+                    sprintf(esc_html__('In the %s or your own Hyvor Relay, add your sending domain and publish its DNS records. Wait until it is verified.', 'fluent-smtp'), '<a href="https://relay.hyvor.com/console" target="_blank" rel="noopener">' . esc_html__('Hyvor Relay Console', 'fluent-smtp') . '</a>'),
+                    esc_html__('Create an API key for the project with the sends.send scope.', 'fluent-smtp'),
+                    esc_html__('Paste it here and save. For a self-hosted Hyvor Relay, change the URL to your own.', 'fluent-smtp'),
+                ]
+            ],
+            'provider' => 'HyvorRelay',
+            'options'  => [
+                'sender_name'        => '',
+                'sender_email'       => '',
+                'force_from_name'    => 'no',
+                'api_key'            => '',
+                'api_url'            => 'https://relay.hyvor.com',
+                'key_store'          => 'db',
+                'disable_encryption' => 'no'
+            ]
+        ],
         'default'     => [
             'key'      => 'default',
             'title'    => __('PHP mail()', 'fluent-smtp'),
