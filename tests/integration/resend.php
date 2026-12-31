@@ -161,4 +161,20 @@ return function () {
         });
         FsmtpTest::assertSame('(no subject)', $requests[0]['body']['subject'], 'subject');
     });
+
+    FsmtpTest::case('Resend gets the sender name in UTF-8 when the email is in ISO-8859-1', function () use ($run, $ok, $settings) {
+        $requests = $run([$ok, $ok], function ($handler, $mailer) use ($settings) {
+            $mailer->CharSet = 'ISO-8859-1';
+            $mailer->Subject = "R\xE9sum\xE9";
+            $mailer->FromName = "Zo\xEB";
+            FsmtpTest::assert($handler->send(), 'name from the email accepted');
+
+            $handler->setSettings(array_merge($settings, ['sender_name' => 'Café', 'force_from_name' => 'yes']));
+            FsmtpTest::assert($handler->send(), 'name from the settings accepted');
+        });
+
+        FsmtpTest::assertSame('Zoë <sender@example.test>', $requests[0]['body']['from'], 'name from the email');
+        FsmtpTest::assertSame('Café <sender@example.test>', $requests[1]['body']['from'], 'name from the settings');
+        FsmtpTest::assertSame('Résumé', $requests[1]['body']['subject'], 'subject');
+    });
 };
