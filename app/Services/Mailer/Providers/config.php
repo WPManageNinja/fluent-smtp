@@ -451,6 +451,30 @@ return [
                 'key_store'       => 'db'
             ]
         ],
+        'mandrill'    => [
+            'key'      => 'mandrill',
+            'title'    => 'Mailchimp Transactional (Mandrill)',
+            'image'    => fluentMailAssetUrl('images/provider-mandrill.svg'),
+            // Shown beside the form, as the steps to get the keys it asks for.
+            'help'     => [
+                'title' => esc_html__('Get your API key', 'fluent-smtp'),
+                'doc'   => 'https://mailchimp.com/developer/transactional/guides/quick-start/',
+                'steps' => [
+                    sprintf(esc_html__('In %s, add your sending domain and verify it.', 'fluent-smtp'), '<a href="https://mandrillapp.com/settings/sending-domains" target="_blank" rel="noopener">' . esc_html__('Sending Domains', 'fluent-smtp') . '</a>'),
+                    sprintf(esc_html__('Open %s and create a key. This is not the API key of your Mailchimp account.', 'fluent-smtp'), '<a href="https://mandrillapp.com/settings" target="_blank" rel="noopener">' . esc_html__('Settings', 'fluent-smtp') . '</a>'),
+                    esc_html__('Paste it here and save. The From Email must be on the verified domain.', 'fluent-smtp'),
+                ]
+            ],
+            'provider' => 'Mandrill',
+            'options'  => [
+                'sender_name'        => '',
+                'sender_email'       => '',
+                'force_from_name'    => 'no',
+                'api_key'            => '',
+                'key_store'          => 'db',
+                'disable_encryption' => 'no'
+            ]
+        ],
         'default'     => [
             'key'      => 'default',
             'title'    => __('PHP mail()', 'fluent-smtp'),
