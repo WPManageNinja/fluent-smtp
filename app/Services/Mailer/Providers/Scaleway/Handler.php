@@ -94,11 +94,12 @@ class Handler extends BaseHandler
         }
 
         // There is no Reply-To field. The header takes a comma-separated list.
+        // Scaleway encodes a non-ASCII value as a whole, address included, so the names are encoded here.
         if ($replyTo = $this->getHeader('reply-to')) {
             $body['additional_headers'][] = [
                 'key'   => 'Reply-To',
                 'value' => implode(', ', array_map(function ($address) {
-                    return self::formatQuotedAddress($address['email'], Arr::get($address, 'name', ''));
+                    return preg_replace('/\s+/', ' ', $this->phpMailer->addrFormat([$address['email'], Arr::get($address, 'name', '')]));
                 }, $replyTo)),
             ];
         }

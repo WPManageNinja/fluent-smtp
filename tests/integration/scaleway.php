@@ -152,6 +152,20 @@ return function () {
         ], $requests[0]['body'], 'request');
     });
 
+    // Scaleway encodes a non-ASCII header value as a whole, and then the address in it is lost.
+    FsmtpTest::case('Scaleway gets a Reply-To in ASCII, with the names encoded', function () use ($run, $ok) {
+        $long = 'Zoë ' . trim(str_repeat('Zoë ', 30));
+        $requests = $run([$ok], function ($handler, $mailer) use ($long) {
+            $mailer->addReplyTo('one@example.test', 'Reply, Zoë');
+            $mailer->addReplyTo('two@example.test', $long);
+            FsmtpTest::assert($handler->send(), 'accepted');
+        });
+
+        $value = $requests[0]['body']['additional_headers'][0]['value'];
+        FsmtpTest::assertSame(0, preg_match('/[^\x20-\x7e]/', $value), 'printable ASCII on one line');
+        FsmtpTest::assertSame('"Reply, Zoë" <one@example.test>, ' . $long . ' <two@example.test>', str_replace('Reply, Zoë <', '"Reply, Zoë" <', iconv_mime_decode($value, 0, 'UTF-8')), 'names and addresses');
+    });
+
     FsmtpTest::case('Scaleway passes on why it refused an email', function () use ($run, $failure) {
         $run([[400, ['message' => 'invalid argument(s)', 'type' => 'invalid_arguments']]], function ($handler) use ($failure) {
             FsmtpTest::assertSame('invalid argument(s)', $failure($handler), 'reason');
