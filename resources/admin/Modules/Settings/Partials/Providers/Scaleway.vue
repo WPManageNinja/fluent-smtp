@@ -30,6 +30,12 @@
                     }}
                 </p>
             </el-form-item>
+
+            <el-form-item>
+                <label for="scaleway-project">{{ $t('Scaleway Project ID') }}</label>
+                <el-input id="scaleway-project" v-model="connection.project_id" />
+                <error :error="errors.get('project_id')" />
+            </el-form-item>
         </template>
 
         <div class="fss_condesnippet_wrapper" v-else-if="connection.key_store == 'wp_config'">
@@ -40,14 +46,9 @@
 define( 'FLUENTMAIL_SCALEWAY_PROJECT_ID', 'your-scaleway-project-id' );</textarea>
                 </div>
                 <error :error="errors.get('api_key')" />
+                <error :error="errors.get('project_id')" />
             </el-form-item>
         </div>
-
-        <el-form-item>
-            <label for="scaleway-project">{{ $t('Scaleway Project ID') }}</label>
-            <el-input id="scaleway-project" v-model="connection.project_id" />
-            <error :error="errors.get('project_id')" />
-        </el-form-item>
     </div>
 </template>
 
@@ -66,6 +67,7 @@ export default {
         'connection.key_store'(value) {
             if (value === 'wp_config') {
                 this.connection.api_key = '';
+                this.connection.project_id = '';
             }
         }
     }

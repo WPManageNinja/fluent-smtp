@@ -16,7 +16,7 @@ class Handler extends BaseHandler
     {
         if (Arr::get($settings, 'key_store') === 'wp_config') {
             $settings['api_key']    = defined('FLUENTMAIL_SCALEWAY_API_KEY') ? FLUENTMAIL_SCALEWAY_API_KEY : '';
-            $settings['project_id'] = defined('FLUENTMAIL_SCALEWAY_PROJECT_ID') ? FLUENTMAIL_SCALEWAY_PROJECT_ID : Arr::get($settings, 'project_id');
+            $settings['project_id'] = defined('FLUENTMAIL_SCALEWAY_PROJECT_ID') ? FLUENTMAIL_SCALEWAY_PROJECT_ID : '';
         }
 
         return parent::setSettings($settings);
@@ -50,9 +50,16 @@ class Handler extends BaseHandler
             'headers' => $this->getRequestHeaders(),
         ]);
 
-        // Only a 401 says the key is wrong. A key that can only send may not list domains.
-        if (wp_remote_retrieve_response_code($response) === 401) {
+        $code = wp_remote_retrieve_response_code($response);
+
+        if ($code === 401) {
             $this->throwValidationException(['api_key' => ['required' => __('Scaleway does not accept this secret key.', 'fluent-smtp')]]);
+        }
+
+        // A key that can only send may not list domains, and gets a 403.
+        if (!in_array($code, [200, 403], true)) {
+            $message = is_wp_error($response) ? $response->get_error_message() : $this->getErrorMessage(json_decode(wp_remote_retrieve_body($response), true));
+            $this->throwValidationException(['api_key' => ['required' => $message]]);
         }
 
         return true;
@@ -87,15 +94,18 @@ class Handler extends BaseHandler
             }
         }
 
+        $replyTo = $this->getHeader('reply-to');
+
         foreach ($this->getCustomHeaderList() as $header) {
-            if (strtolower($header['key']) !== 'reply-to') {
+            // PHPMailer's own Reply-To list goes before a Reply-To added as a custom header.
+            if (!$replyTo || strtolower($header['key']) !== 'reply-to') {
                 $body['additional_headers'][] = $header;
             }
         }
 
         // There is no Reply-To field. The header takes a comma-separated list.
         // Scaleway encodes a non-ASCII value as a whole, address included, so the names are encoded here.
-        if ($replyTo = $this->getHeader('reply-to')) {
+        if ($replyTo) {
             $body['additional_headers'][] = [
                 'key'   => 'Reply-To',
                 'value' => implode(', ', array_map(function ($address) {

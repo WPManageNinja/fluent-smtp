@@ -99,6 +99,7 @@ return function () {
         FsmtpTest::assertSame(['api_key'], $checkErrors([401, ['message' => 'authentication is denied', 'type' => 'denied_authentication']]), 'wrong key');
         FsmtpTest::assertSame([], $checkErrors([403, ['message' => 'insufficient permissions', 'type' => 'permissions_denied']]), 'sending permission only');
         FsmtpTest::assertSame([], $checkErrors([200, ['domains' => []]]), 'full access');
+        FsmtpTest::assertSame(['api_key'], $checkErrors([503, null]), 'service down, so the key is not checked');
     });
 
     FsmtpTest::case('Scaleway sends a plain-text email', function () use ($run, $ok) {
@@ -186,5 +187,27 @@ return function () {
         FsmtpTest::assertSame(['email' => 'sender@example.test', 'name' => 'Zoë'], $requests[0]['body']['from'], 'name from the email');
         FsmtpTest::assertSame(['email' => 'sender@example.test', 'name' => 'Café'], $requests[1]['body']['from'], 'name from the settings');
         FsmtpTest::assertSame('Résumé', $requests[1]['body']['subject'], 'subject');
+    });
+
+    FsmtpTest::case('Scaleway gets a Reply-To that was added as a custom header', function () use ($run, $ok) {
+        $requests = $run([$ok, $ok], function ($handler, $mailer) {
+            $mailer->addCustomHeader('Reply-To', 'custom@example.test');
+            FsmtpTest::assert($handler->send(), 'custom header accepted');
+
+            $mailer->addReplyTo('reply@example.test');
+            FsmtpTest::assert($handler->send(), 'both accepted');
+        });
+
+        FsmtpTest::assertSame([['key' => 'Reply-To', 'value' => 'custom@example.test']], $requests[0]['body']['additional_headers'], 'custom header only');
+        FsmtpTest::assertSame([['key' => 'Reply-To', 'value' => 'reply@example.test']], $requests[1]['body']['additional_headers'], 'the Reply-To list wins');
+    });
+
+    FsmtpTest::case('Scaleway takes the project ID from wp-config.php when the key is there', function () use ($settings) {
+        if (defined('FLUENTMAIL_SCALEWAY_PROJECT_ID')) {
+            FsmtpTest::skip('FLUENTMAIL_SCALEWAY_PROJECT_ID is defined');
+            return;
+        }
+
+        FsmtpTest::assertSame('', (new Handler())->setSettings(array_merge($settings, ['key_store' => 'wp_config']))->getSetting('project_id'), 'a saved project ID is not used');
     });
 };
