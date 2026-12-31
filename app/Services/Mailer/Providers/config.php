@@ -451,6 +451,30 @@ return [
                 'key_store'       => 'db'
             ]
         ],
+        'resend'      => [
+            'key'      => 'resend',
+            'title'    => 'Resend',
+            'image'    => fluentMailAssetUrl('images/provider-resend.svg'),
+            // Shown beside the form, as the steps to get the keys it asks for.
+            'help'     => [
+                'title' => esc_html__('Get your API key', 'fluent-smtp'),
+                'doc'   => 'https://resend.com/docs/dashboard/api-keys/introduction',
+                'steps' => [
+                    sprintf(esc_html__('In %s, add your sending domain and publish its DNS records. Wait until it shows Verified.', 'fluent-smtp'), '<a href="https://resend.com/domains" target="_blank" rel="noopener">' . esc_html__('Domains', 'fluent-smtp') . '</a>'),
+                    sprintf(esc_html__('Open %s and create a key. Sending access is enough. It is shown only once.', 'fluent-smtp'), '<a href="https://resend.com/api-keys" target="_blank" rel="noopener">' . esc_html__('API Keys', 'fluent-smtp') . '</a>'),
+                    esc_html__('Paste it here and save. The From Email must be on the verified domain.', 'fluent-smtp'),
+                ]
+            ],
+            'provider' => 'Resend',
+            'options'  => [
+                'sender_name'        => '',
+                'sender_email'       => '',
+                'force_from_name'    => 'no',
+                'api_key'            => '',
+                'key_store'          => 'db',
+                'disable_encryption' => 'no'
+            ]
+        ],
         'default'     => [
             'key'      => 'default',
             'title'    => __('PHP mail()', 'fluent-smtp'),

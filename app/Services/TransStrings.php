@@ -310,6 +310,7 @@ class TransStrings
             'Replace' => __('Replace', 'fluent-smtp'),
             'Request body (JSON)' => __('Request body (JSON)', 'fluent-smtp'),
             'Resend' => __('Resend', 'fluent-smtp'),
+            'Resend API Settings' => __('Resend API Settings', 'fluent-smtp'),
             'Resend Email' => __('Resend Email', 'fluent-smtp'),
             'Resend History' => __('Resend History', 'fluent-smtp'),
             'Resend Selected' => __('Resend Selected', 'fluent-smtp'),

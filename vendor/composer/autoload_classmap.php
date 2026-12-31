@@ -74,6 +74,7 @@ return array(
     'FluentMail\\App\\Services\\Mailer\\Providers\\PepiPost\\ValidatorTrait' => $baseDir . '/app/Services/Mailer/Providers/PepiPost/ValidatorTrait.php',
     'FluentMail\\App\\Services\\Mailer\\Providers\\Postmark\\Handler' => $baseDir . '/app/Services/Mailer/Providers/Postmark/Handler.php',
     'FluentMail\\App\\Services\\Mailer\\Providers\\Postmark\\ValidatorTrait' => $baseDir . '/app/Services/Mailer/Providers/Postmark/ValidatorTrait.php',
+    'FluentMail\\App\\Services\\Mailer\\Providers\\Resend\\Handler' => $baseDir . '/app/Services/Mailer/Providers/Resend/Handler.php',
     'FluentMail\\App\\Services\\Mailer\\Providers\\SendGrid\\Handler' => $baseDir . '/app/Services/Mailer/Providers/SendGrid/Handler.php',
     'FluentMail\\App\\Services\\Mailer\\Providers\\SendGrid\\ValidatorTrait' => $baseDir . '/app/Services/Mailer/Providers/SendGrid/ValidatorTrait.php',
     'FluentMail\\App\\Services\\Mailer\\Providers\\SendInBlue\\Handler' => $baseDir . '/app/Services/Mailer/Providers/SendInBlue/Handler.php',
