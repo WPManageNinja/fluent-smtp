@@ -22,6 +22,7 @@ Connect as many email Service Providers as you want, and FluentSMTP will route y
 - Outlook / Office 365 OAuth
 - SendGrid
 - Mailgun
+- Zoho ZeptoMail
 - Cloudflare Email
 - toSend
 - Brevo (Sendinblue)
