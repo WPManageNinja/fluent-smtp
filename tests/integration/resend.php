@@ -98,7 +98,7 @@ return function () {
         FsmtpTest::assertSame(['api_key'], $checkErrors([400, ['statusCode' => 400, 'name' => 'validation_error', 'message' => 'API key is invalid']]), 'wrong key');
         FsmtpTest::assertSame([], $checkErrors([401, ['statusCode' => 401, 'name' => 'restricted_api_key', 'message' => 'Restricted to sending']]), 'sending access only');
         FsmtpTest::assertSame([], $checkErrors([200, ['data' => []]]), 'full access');
-        FsmtpTest::assertSame([], $checkErrors([503, null]), 'service down');
+        FsmtpTest::assertSame(['api_key'], $checkErrors([503, null]), 'service down, so the key is not checked');
     });
 
     FsmtpTest::case('Resend sends a plain-text email', function () use ($run, $ok) {
@@ -155,11 +155,25 @@ return function () {
     });
 
     FsmtpTest::case('Resend gets a placeholder for an empty subject', function () use ($run, $ok) {
-        $requests = $run([$ok], function ($handler, $mailer) {
+        $requests = $run([$ok, $ok], function ($handler, $mailer) {
             $mailer->Subject = '';
             FsmtpTest::assert($handler->send(), 'accepted');
+
+            // A translation is in UTF-8, whatever the email is in.
+            $translate = function ($translation, $text) {
+                return $text === '(no subject)' ? '(kein Betreff für Sie)' : $translation;
+            };
+            add_filter('gettext', $translate, 10, 2);
+            $mailer->CharSet = 'ISO-8859-1';
+            try {
+                FsmtpTest::assert($handler->send(), 'translated accepted');
+            } finally {
+                remove_filter('gettext', $translate, 10);
+            }
         });
+
         FsmtpTest::assertSame('(no subject)', $requests[0]['body']['subject'], 'subject');
+        FsmtpTest::assertSame('(kein Betreff für Sie)', $requests[1]['body']['subject'], 'translated subject');
     });
 
     FsmtpTest::case('Resend gets the sender name in UTF-8 when the email is in ISO-8859-1', function () use ($run, $ok, $settings) {

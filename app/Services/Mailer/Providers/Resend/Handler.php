@@ -37,10 +37,11 @@ class Handler extends BaseHandler
 
         // A key with sending access only may not list domains. That answer proves the key exists.
         if (
-            in_array(wp_remote_retrieve_response_code($response), [400, 401, 403], true) &&
+            wp_remote_retrieve_response_code($response) !== 200 &&
             Arr::get((array) $result, 'name') !== 'restricted_api_key'
         ) {
-            $this->throwValidationException(['api_key' => ['required' => $this->getErrorMessage($result)]]);
+            $message = is_wp_error($response) ? $response->get_error_message() : $this->getErrorMessage($result);
+            $this->throwValidationException(['api_key' => ['required' => $message]]);
         }
 
         return true;
@@ -62,8 +63,7 @@ class Handler extends BaseHandler
         $body = [
             'from'    => self::formatQuotedAddress($this->getParam('sender_email'), $this->getParam('sender_name')),
             'to'      => $this->formatRecipients($this->getParam('to')),
-            // Resend refuses an email without a subject.
-            'subject' => trim($this->getSubject()) === '' ? __('(no subject)', 'fluent-smtp') : $this->getSubject(),
+            'subject' => $this->getSubject(),
         ];
 
         foreach (['cc' => 'cc', 'bcc' => 'bcc', 'reply-to' => 'reply_to'] as $header => $field) {
@@ -97,6 +97,11 @@ class Handler extends BaseHandler
         $fromCharset = $this->senderNameFromSettings() ? (string) get_option('blog_charset') : $charset;
         $body = self::toUtf8($body, $charset, ['content', 'from']);
         $body['from'] = self::toUtf8($body['from'], $fromCharset);
+
+        // Resend refuses an email without a subject. The translation is in UTF-8 already.
+        if (trim($body['subject']) === '') {
+            $body['subject'] = __('(no subject)', 'fluent-smtp');
+        }
 
         return $body;
     }
