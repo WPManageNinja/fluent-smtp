@@ -204,11 +204,22 @@ if (!function_exists('fluentMailGetProvider')) {
      *
      * @param string $fromEmail The email address to get the provider for.
      * @param bool $cacheClear Whether to clear the provider cache.
+     * @param array $testConnection Selected test connection ID and original sender.
      * @return \FluentMail\App\Services\Mailer\Providers\Simulator\Handler|false The FluentMail provider for the given email address, or false if no provider is found.
      */
-    function fluentMailGetProvider($fromEmail, $cacheClear = false)
+    function fluentMailGetProvider($fromEmail, $cacheClear = false, $testConnection = [])
     {
-        static $providers = [];
+        static $cachedProviders = [];
+
+        $connectionId = !empty($testConnection['from']) && strcasecmp($fromEmail, $testConnection['from']) === 0
+            ? $testConnection['id']
+            : '';
+
+        // A test must neither reuse nor replace the normal sender's provider.
+        $providers = [];
+        if (!$connectionId) {
+            $providers = &$cachedProviders;
+        }
 
         if (isset($providers[$fromEmail]) && !$cacheClear) {
             return $providers[$fromEmail];
@@ -227,8 +238,6 @@ if (!function_exists('fluentMailGetProvider')) {
         $connections = $manager->getSettings('connections');
 
         $connection = false;
-
-        $connectionId = apply_filters('fluentmail_email_testing_connection', '');
 
         if (!$connectionId || !isset($connections[$connectionId])) {
             $connectionId = \FluentMail\App\Models\Settings::findMappingKey($mappings, $fromEmail);
@@ -327,6 +336,7 @@ if (!function_exists('fluentMailSend')) {
      * @param string|array $headers Additional headers for the email.
      * @param string|array $attachments Paths to files to attach to the email.
      * @param string|array $embeds Optional. Paths to files to embed.
+     * @param array $testConnection Selected test connection ID and original sender.
      *
      * @return bool|null Returns true if the email was successfully sent, false if sending was preempted, or null if there was an error.
      *
@@ -334,7 +344,7 @@ if (!function_exists('fluentMailSend')) {
      * @filter wp_mail
      * @filter pre_wp_mail
      */
-    function fluentMailSend($to, $subject, $message, $headers = '', $attachments = array(), $embeds = array())
+    function fluentMailSend($to, $subject, $message, $headers = '', $attachments = array(), $embeds = array(), $testConnection = [])
     {
         // Compact the input, apply the filters, and extract them back out.
         /**
@@ -590,7 +600,7 @@ if (!function_exists('fluentMailSend')) {
             if ($defaultConnection && !empty($defaultConnection['sender_name'])) {
                 $from_name = $defaultConnection['sender_name'];
             } else {
-                $provider = fluentMailGetProvider($from_email);
+                $provider = fluentMailGetProvider($from_email, false, $testConnection);
                 if ($provider && !empty($provider->getSetting('sender_name'))) {
                     $from_name = $provider->getSetting('sender_name');
                 } else {
@@ -834,7 +844,7 @@ if (!function_exists('fluentMailSend')) {
             // behavior and lets a FluentCRM bulk sending session reuse one
             // SMTP connection across a whole run (BulkSendSessionHandler).
             $fluentMailer = new FluentMail\App\Services\Mailer\FluentPHPMailer($phpmailer);
-            $send = $fluentMailer->send();
+            $send = $fluentMailer->send($testConnection);
 
             /**
              * Fires after a successful email is sent using the wp_mail() function.

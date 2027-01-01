@@ -34,22 +34,15 @@ trait SendTestEmailTrait
         }
 
         $connectionId = isset($data['connection_id']) ? sanitize_text_field($data['connection_id']) : '';
-        $testingFilter = null;
-
-        if ($connectionId) {
-            $testingFilter = function () use ($connectionId) {
-                return $connectionId;
-            };
-            add_filter('fluentmail_email_testing_connection', $testingFilter);
-        }
-
-        try {
+        if (!$connectionId || empty($data['from'])) {
             return wp_mail($to, $subject, $body, $headers);
-        } finally {
-            if ($testingFilter) {
-                remove_filter('fluentmail_email_testing_connection', $testingFilter);
-            }
         }
+
+        // Keep the selection local to this send, including when mail hooks send another message.
+        return wp_mail($to, $subject, $body, $headers, [], [], [
+            'id' => $connectionId,
+            'from' => $data['from'],
+        ]);
     }
 
     /**

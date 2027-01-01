@@ -47,8 +47,8 @@ function fluentSmtpInit() {
 fluentSmtpInit();
 
 if (!function_exists('wp_mail')):
-    function wp_mail($to, $subject, $message, $headers = '', $attachments = array(), $embeds = array()) {
-        return fluentMailSend($to, $subject, $message, $headers, $attachments, $embeds);
+    function wp_mail($to, $subject, $message, $headers = '', $attachments = array(), $embeds = array(), $testConnection = []) {
+        return fluentMailSend($to, $subject, $message, $headers, $attachments, $embeds, $testConnection);
     }
  else :
     if (!(defined('DOING_AJAX') && DOING_AJAX)):

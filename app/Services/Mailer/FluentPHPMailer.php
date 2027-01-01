@@ -20,9 +20,9 @@ class FluentPHPMailer
         $this->phpMailer = $phpMailer;
     }
 
-    public function send()
+    public function send($testConnection = [])
     {
-        if ($driver = fluentMailGetProvider($this->phpMailer->From)) {
+        if ($driver = fluentMailGetProvider($this->phpMailer->From, false, $testConnection)) {
             if ($forceFromEmail = $driver->getSetting('force_from_email_id')) {
                 $this->phpMailer->From = $forceFromEmail;
             }
