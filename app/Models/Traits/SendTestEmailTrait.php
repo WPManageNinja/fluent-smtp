@@ -33,7 +33,23 @@ trait SendTestEmailTrait
             define('FLUENTMAIL_TEST_EMAIL', true);
         }
 
-        return wp_mail($to, $subject, $body, $headers);
+        $connectionId = isset($data['connection_id']) ? sanitize_text_field($data['connection_id']) : '';
+        $testingFilter = null;
+
+        if ($connectionId) {
+            $testingFilter = function () use ($connectionId) {
+                return $connectionId;
+            };
+            add_filter('fluentmail_email_testing_connection', $testingFilter);
+        }
+
+        try {
+            return wp_mail($to, $subject, $body, $headers);
+        } finally {
+            if ($testingFilter) {
+                remove_filter('fluentmail_email_testing_connection', $testingFilter);
+            }
+        }
     }
 
     /**

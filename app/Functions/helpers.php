@@ -224,16 +224,18 @@ if (!function_exists('fluentMailGetProvider')) {
         }
 
         $mappings = $manager->getSettings('mappings');
+        $connections = $manager->getSettings('connections');
 
         $connection = false;
 
-        $connectionId = \FluentMail\App\Models\Settings::findMappingKey($mappings, $fromEmail);
+        $connectionId = apply_filters('fluentmail_email_testing_connection', '');
 
-        if ($connectionId) {
-            $connections = $manager->getSettings('connections');
-            if (isset($connections[$connectionId])) {
-                $connection = $connections[$connectionId]['provider_settings'];
-            }
+        if (!$connectionId || !isset($connections[$connectionId])) {
+            $connectionId = \FluentMail\App\Models\Settings::findMappingKey($mappings, $fromEmail);
+        }
+
+        if ($connectionId && isset($connections[$connectionId])) {
+            $connection = $connections[$connectionId]['provider_settings'];
         }
 
         if (!$connection) {
