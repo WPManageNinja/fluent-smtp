@@ -78,7 +78,13 @@ class Handler extends BaseHandler
     {
         $data = $this->getSetting();
 
-        $accessToken = $this->getAccessToken($data);
+        try {
+            $accessToken = $this->getAccessToken($data);
+        } catch (\Exception $e) {
+            // The token renewal failed before anything was sent to Graph.
+            $this->noteRetryable();
+            throw $e;
+        }
 
         $api = (new API($data['client_id'], $data['client_secret'], Arr::get($data, 'tenant_id')));
 

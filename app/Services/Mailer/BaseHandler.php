@@ -68,6 +68,13 @@ class BaseHandler
     protected $noRetry = '';
 
     /**
+     * The failure happened before anything was sent, so it is always safe to retry.
+     *
+     * @var bool
+     */
+    protected $retryable = false;
+
+    /**
      * The same for the last send through any connection, '' when it succeeded or can be tried again.
      *
      * @var string
@@ -193,6 +200,16 @@ class BaseHandler
         if (self::isAnswerLost($message, $code)) {
             $this->noRetry = self::MAYBE_ACCEPTED;
         }
+    }
+
+    /**
+     * Note that the failure happened before the email was sent, so it can always be retried.
+     *
+     * @return void
+     */
+    protected function noteRetryable()
+    {
+        $this->retryable = true;
     }
 
     /**
@@ -1013,8 +1030,9 @@ class BaseHandler
                 $errorResponse['hint'] = $hint;
             }
 
-            $noRetry = $this->noRetry ?: (self::isAnswerLost($message, $response->get_error_code(), $response->get_error_data()) ? self::MAYBE_ACCEPTED : '');
+            $noRetry = $this->noRetry ?: (!$this->retryable && self::isAnswerLost($message, $response->get_error_code(), $response->get_error_data()) ? self::MAYBE_ACCEPTED : '');
             $this->noRetry = '';
+            $this->retryable = false;
 
             if ($noRetry) {
                 $this->attributes['extra']['no_retry'] = $noRetry;
@@ -1036,6 +1054,7 @@ class BaseHandler
             // Set by a first attempt that failed before the retry went through.
             $this->hint = '';
             $this->noRetry = '';
+            $this->retryable = false;
             self::forgetLastFailure();
 
             return $this->processResponse($response, true);
