@@ -133,6 +133,13 @@ class SettingsController extends Controller
                 remove_filter('pre_update_option_fluentmail-settings', $switchOn);
             }
 
+            // The save does not report a failed write. No connection was stored before this one, so none now means it failed.
+            if ($simulate && (!$settings->getConnections() || Arr::get($settings->getMisc(), 'simulate_emails') !== 'yes')) {
+                return $this->sendError([
+                    'message' => __('The settings could not be saved. Please reload the page and try again.', 'fluent-smtp')
+                ], 422);
+            }
+
             return $this->sendSuccess([
                 'message'     => $simulate ? __('Settings saved. Email Simulation is on.', 'fluent-smtp') : __('Settings saved.', 'fluent-smtp'),
                 'connections' => SecretMasker::maskConnections($settings->getConnections()),

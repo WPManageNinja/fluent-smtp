@@ -227,4 +227,38 @@ return function () {
             FsmtpTest::assertSame('no', fluentMailGetSettings([], false)['misc']['simulate_emails'], 'a later save: stored switch');
         });
     });
+
+    FsmtpTest::case('an import that asks for Email Simulation is not reported as saved when the database refuses it', function () use ($withSettings, $smtp) {
+        foreach (['settings stored before', 'first save', 'Email Simulation already on'] as $label) {
+            $withSettings([], function () use ($smtp, $label) {
+                if ($label === 'first save') {
+                    delete_option('fluentmail-settings');
+                    fluentMailGetSettings([], false);
+                } elseif ($label === 'Email Simulation already on') {
+                    (new Settings())->updateMiscSettings(['simulate_emails' => 'yes'] + (new Settings())->getMisc());
+                    FsmtpTest::assertSame('yes', fluentMailGetSettings([], false)['misc']['simulate_emails'], $label . ': seeded');
+                }
+
+                // $wpdb answers an empty query with false, as it does a failed one.
+                $refused = 0;
+                $refuse = function ($query) use (&$refused) {
+                    if (preg_match('/^\s*(INSERT|UPDATE)\b.*fluentmail-settings/s', $query)) {
+                        $refused++;
+                        return '';
+                    }
+                    return $query;
+                };
+                add_filter('query', $refuse);
+                try {
+                    $result = FsmtpTest::ajax('POST', '/settings', ['connection' => $smtp(FsmtpTest::uniq('import-simulate') . '@example.test'), 'connection_key' => 'false', 'simulate_emails' => 'yes']);
+                } finally {
+                    remove_filter('query', $refuse);
+                }
+
+                FsmtpTest::assertSame(1, $refused, $label . ': writes refused');
+                FsmtpTest::assertSame(422, $result['status'], $label . ': HTTP status');
+                FsmtpTest::assertSame('The settings could not be saved. Please reload the page and try again.', $result['data']['data']['message'], $label . ': message');
+            });
+        }
+    });
 };
