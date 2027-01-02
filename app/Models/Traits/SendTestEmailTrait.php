@@ -6,9 +6,18 @@ use FluentMail\Includes\Support\Arr;
 
 trait SendTestEmailTrait
 {
+    /**
+     * The From address after wp_mail_from filters during the latest test send.
+     *
+     * @var string
+     */
+    protected $testFilteredFrom = '';
+
     public function sendTestEmail($data, $settings)
     {
         if (empty($settings) || empty($data)) return;
+
+        $this->testFilteredFrom = '';
 
         $to = $data['email'];
 
@@ -58,6 +67,7 @@ trait SendTestEmailTrait
         // Keep the selection local to this send, including when mail hooks send another message.
         return wp_mail($to, $subject, $body, $headers, [], [], [
             'id' => $connectionId,
+            'filteredFrom' => &$this->testFilteredFrom,
         ]);
     }
 
@@ -75,6 +85,9 @@ trait SendTestEmailTrait
     public function testSenderNotice($pickedFrom)
     {
         global $phpmailer;
+
+        $filteredFrom = $this->testFilteredFrom;
+        $this->testFilteredFrom = '';
 
         // No From: the test stopped before it had a sender.
         if (!$phpmailer instanceof \PHPMailer\PHPMailer\PHPMailer || !$phpmailer->From) {
@@ -94,12 +107,8 @@ trait SendTestEmailTrait
             return '';
         }
 
-        if ($pickedFrom && !apply_filters('fluentsmtp_disable_from_name_email', false)) {
-            $filteredFrom = apply_filters('wp_mail_from', $pickedFrom);
-
-            if (strcasecmp($filteredFrom, $pickedFrom) !== 0) {
-                return $this->describeRoutingChange($pickedFrom, $filteredFrom);
-            }
+        if ($filteredFrom && $pickedFrom && strcasecmp($filteredFrom, $pickedFrom) !== 0) {
+            return $this->describeRoutingChange($pickedFrom, $filteredFrom);
         }
 
         return $this->describeSenderChange(

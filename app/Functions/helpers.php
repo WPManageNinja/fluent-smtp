@@ -631,6 +631,10 @@ if (!function_exists('fluentMailSend')) {
             $from_email = apply_filters('wp_mail_from', $from_email);
         }
 
+        if (array_key_exists('filteredFrom', $testConnection)) {
+            $testConnection['filteredFrom'] = $from_email;
+        }
+
         /**
          * Filters the name to associate with the "from" email address.
          *
