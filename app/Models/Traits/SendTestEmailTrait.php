@@ -6,9 +6,18 @@ use FluentMail\Includes\Support\Arr;
 
 trait SendTestEmailTrait
 {
+    /**
+     * The From address after wp_mail_from filters during the latest test send.
+     *
+     * @var string|null
+     */
+    protected static $testFilteredFrom = null;
+
     public function sendTestEmail($data, $settings)
     {
         if (empty($settings) || empty($data)) return;
+
+        self::$testFilteredFrom = null;
 
         $to = $data['email'];
 
@@ -38,20 +47,34 @@ trait SendTestEmailTrait
             return wp_mail($to, $subject, $body, $headers);
         }
 
-        // Keep the selection local to this send, including when mail hooks send another message.
-        return wp_mail($to, $subject, $body, $headers, [], [], [
-            'id' => $connectionId,
-            'from' => $data['from'],
-        ]);
+        // Record the From address other plugins filter in, without following
+        // nested sends that mail hooks may start.
+        $captureFrom = static function ($from) {
+            if (null === self::$testFilteredFrom) {
+                self::$testFilteredFrom = $from;
+            }
+            return $from;
+        };
+
+        add_filter('wp_mail_from', $captureFrom, PHP_INT_MAX);
+
+        try {
+            // Keep the selection local to this send, including when mail hooks send another message.
+            return wp_mail($to, $subject, $body, $headers, [], [], [
+                'id' => $connectionId,
+            ]);
+        } finally {
+            remove_filter('wp_mail_from', $captureFrom, PHP_INT_MAX);
+        }
     }
 
     /**
-     * What to tell the admin when the test email that was just tried used
-     * another sender than the one they picked.
+     * What to tell the admin when a test email used a different sender or route
+     * than the one they picked.
      *
-     * The From address picks the connection, and a plugin can change it on the
-     * way (wp_mail_from). The test does not work around that, because the site's
-     * other emails take the same route.
+     * The test uses the selected connection even when a plugin changes the From
+     * address (wp_mail_from). This reports that change so the test does not hide
+     * how the site's other emails are routed.
      *
      * @param string $pickedFrom Empty for the default connection.
      * @return string Empty when the test used the picked sender.
@@ -60,9 +83,18 @@ trait SendTestEmailTrait
     {
         global $phpmailer;
 
+        $filteredFrom = self::$testFilteredFrom;
+        self::$testFilteredFrom = null;
+
         // No From: the test stopped before it had a sender.
         if (!$phpmailer instanceof \PHPMailer\PHPMailer\PHPMailer || !$phpmailer->From) {
             return '';
+        }
+
+        $pickedFrom = trim((string)$pickedFrom) ?: (string)Arr::get(fluentMailDefaultConnection(), 'sender_email');
+
+        if ($filteredFrom && $pickedFrom && strcasecmp($filteredFrom, $pickedFrom) !== 0) {
+            return $this->describeRoutingChange($pickedFrom, $filteredFrom);
         }
 
         $handler = fluentMailGetProvider($phpmailer->From);
@@ -76,6 +108,35 @@ trait SendTestEmailTrait
             $pickedFrom,
             $handler->getSenderEmailFor($phpmailer),
             $handler->getSetting('sender_email')
+        );
+    }
+
+    /**
+     * Explains that another plugin changed the From address and where ordinary
+     * mail from that address would go.
+     *
+     * @param string $pickedFrom   The From address picked in the test form.
+     * @param string $filteredFrom The From address after the wp_mail_from filter.
+     * @return string
+     */
+    protected function describeRoutingChange($pickedFrom, $filteredFrom)
+    {
+        $connectionName = (string)Arr::get($this->getConnection($filteredFrom), 'title');
+
+        if (!$connectionName) {
+            $connectionName = (string)Arr::get(fluentMailDefaultConnection(), 'title');
+        }
+
+        if (!$connectionName) {
+            $connectionName = __('default', 'fluent-smtp');
+        }
+
+        return sprintf(
+            /* translators: 1: the email address the admin picked, 2: the email address that was used, 3: connection name */
+            __('This test used the connection you selected. Another plugin or your theme changed the From address from %1$s to %2$s, so your other emails may go through the %3$s connection.', 'fluent-smtp'),
+            $pickedFrom,
+            $filteredFrom,
+            $connectionName
         );
     }
 

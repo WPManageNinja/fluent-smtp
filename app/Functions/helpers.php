@@ -204,25 +204,19 @@ if (!function_exists('fluentMailGetProvider')) {
      *
      * @param string $fromEmail The email address to get the provider for.
      * @param bool $cacheClear Whether to clear the provider cache.
-     * @param array $testConnection Selected test connection ID and original sender.
+     * @param array $testConnection Selected test connection ID.
      * @return \FluentMail\App\Services\Mailer\Providers\Simulator\Handler|false The FluentMail provider for the given email address, or false if no provider is found.
      */
     function fluentMailGetProvider($fromEmail, $cacheClear = false, $testConnection = [])
     {
         static $cachedProviders = [];
 
-        $connectionId = !empty($testConnection['from']) && strcasecmp($fromEmail, $testConnection['from']) === 0
-            ? $testConnection['id']
-            : '';
+        $testConnectionId = !empty($testConnection['id']) ? $testConnection['id'] : '';
 
-        // A test must neither reuse nor replace the normal sender's provider.
-        $providers = [];
-        if (!$connectionId) {
-            $providers = &$cachedProviders;
-        }
-
-        if (isset($providers[$fromEmail]) && !$cacheClear) {
-            return $providers[$fromEmail];
+        // A test provider is built for this send only: it must not read or
+        // replace the normal provider cached for the sender address.
+        if (!$testConnectionId && isset($cachedProviders[$fromEmail]) && !$cacheClear) {
+            return $cachedProviders[$fromEmail];
         }
 
         $manager = fluentMail(Manager::class);
@@ -230,14 +224,18 @@ if (!function_exists('fluentMailGetProvider')) {
         $misc = $manager->getSettings('misc');
 
         if ((!empty($misc['simulate_emails']) && $misc['simulate_emails'] == 'yes') || (defined('FLUENTMAIL_SIMULATE_EMAILS') && FLUENTMAIL_SIMULATE_EMAILS)) {
-            $providers[$fromEmail] = new FluentMail\App\Services\Mailer\Providers\Simulator\Handler();
-            return $providers[$fromEmail];
+            $provider = new FluentMail\App\Services\Mailer\Providers\Simulator\Handler();
+            if (!$testConnectionId) {
+                $cachedProviders[$fromEmail] = $provider;
+            }
+            return $provider;
         }
 
         $mappings = $manager->getSettings('mappings');
         $connections = $manager->getSettings('connections');
 
         $connection = false;
+        $connectionId = $testConnectionId;
 
         if (!$connectionId || !isset($connections[$connectionId])) {
             $connectionId = \FluentMail\App\Models\Settings::findMappingKey($mappings, $fromEmail);
@@ -258,12 +256,16 @@ if (!function_exists('fluentMailGetProvider')) {
             $factory = fluentMail(Factory::class);
             $driver = clone $factory->make($connection['provider']);
             $driver->setSettings($connection);
-            $providers[$fromEmail] = $driver;
+            $provider = $driver;
         } else {
-            $providers[$fromEmail] = false;
+            $provider = false;
         }
 
-        return $providers[$fromEmail];
+        if (!$testConnectionId) {
+            $cachedProviders[$fromEmail] = $provider;
+        }
+
+        return $provider;
     }
 }
 
