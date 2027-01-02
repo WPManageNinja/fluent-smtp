@@ -237,9 +237,16 @@ if (!function_exists('fluentMailGetProvider')) {
         $connections = $manager->getSettings('connections');
 
         $connection = false;
-        $connectionId = $testConnectionId;
 
-        if (!$connectionId || !isset($connections[$connectionId])) {
+        if ($testConnectionId) {
+            if (!isset($connections[$testConnectionId])) {
+                throw new \Exception(
+                    __('The selected connection no longer exists. Please refresh the connection list and try again.', 'fluent-smtp'),
+                    422
+                );
+            }
+            $connectionId = $testConnectionId;
+        } else {
             $connectionId = \FluentMail\App\Models\Settings::findMappingKey($mappings, $fromEmail);
         }
 

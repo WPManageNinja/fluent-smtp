@@ -60,6 +60,16 @@ trait SendTestEmailTrait
             $connectionId = $defaultConnectionId;
         }
 
+        if ($connectionId) {
+            $connections = (array)Arr::get($settings, 'connections', []);
+            if (!isset($connections[$connectionId])) {
+                throw new \Exception(
+                    __('The selected connection no longer exists. Please refresh the connection list and try again.', 'fluent-smtp'),
+                    422
+                );
+            }
+        }
+
         if (!$connectionId) {
             return wp_mail($to, $subject, $body, $headers);
         }
