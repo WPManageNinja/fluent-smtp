@@ -69,6 +69,21 @@ class SettingsController extends Controller
             $data = wp_unslash($data);
 
             /*
+             * The dashboard sends this with an accepted import whose source plugin
+             * was set not to send. It makes that offer only while nothing is stored,
+             * so the request is refused once a connection is.
+             */
+            $simulate = Arr::get($data, 'simulate_emails') === 'yes';
+
+            if ($simulate && $settings->getConnections()) {
+                return $this->sendError([
+                    'simulate_emails' => [
+                        'refused' => __('Email Simulation is only switched on together with the first connection. Change it in Settings.', 'fluent-smtp')
+                    ]
+                ], 422);
+            }
+
+            /*
              * The credentials come back masked unless the admin typed over them, so
              * the stored ones are put back here - before ConnectionSaver::save() validates
              * and checks the connection, which both have to test the real key rather
@@ -85,7 +100,7 @@ class SettingsController extends Controller
             $storedConnection = $this->getStoredConnection(
                 Arr::get($data, 'connection_key'),
                 Arr::get($data, 'connection.provider')
-            ) ?: $this->getSuggestedConnection(Arr::get($data, 'connection.provider'));
+            ) ?: $this->getSuggestedConnection(Arr::get($data, 'connection.provider'), (string) Arr::get($data, 'import_source'));
 
             if (
                 Arr::get($data, 'connection.password') === SecretMasker::MASK
@@ -102,10 +117,31 @@ class SettingsController extends Controller
 
             $data['connection'] = SecretMasker::resolve($data['connection'], $storedConnection);
 
-            ConnectionSaver::save($data['connection'], (string) Arr::get($data, 'connection_key', ''));
+            // The switch goes in the same write as the connection, so no email can use the connection before Email Simulation is on.
+            $switchOn = function ($stored) {
+                $stored['misc']['simulate_emails'] = 'yes';
+                return $stored;
+            };
+
+            if ($simulate) {
+                add_filter('pre_update_option_fluentmail-settings', $switchOn);
+            }
+
+            try {
+                ConnectionSaver::save($data['connection'], (string) Arr::get($data, 'connection_key', ''));
+            } finally {
+                remove_filter('pre_update_option_fluentmail-settings', $switchOn);
+            }
+
+            // The save does not report a failed write. No connection was stored before this one, so none now means it failed.
+            if ($simulate && (!$settings->getConnections() || Arr::get($settings->getMisc(), 'simulate_emails') !== 'yes')) {
+                return $this->sendError([
+                    'message' => __('The settings could not be saved. Please reload the page and try again.', 'fluent-smtp')
+                ], 422);
+            }
 
             return $this->sendSuccess([
-                'message'     => __('Settings saved.', 'fluent-smtp'),
+                'message'     => $simulate ? __('Settings saved. Email Simulation is on.', 'fluent-smtp') : __('Settings saved.', 'fluent-smtp'),
                 'connections' => SecretMasker::maskConnections($settings->getConnections()),
                 'mappings'    => $settings->getMappings(),
                 'misc'        => $settings->getMisc()
@@ -165,15 +201,16 @@ class SettingsController extends Controller
      * without a stored value behind it is an error, not an import.
      *
      * @param string|null $provider
+     * @param string $source The source the page was offered, as the form sent it back.
      * @return array
      */
-    protected function getSuggestedConnection($provider)
+    protected function getSuggestedConnection($provider, $source)
     {
         if (!empty((new Settings())->getConnections())) {
             return [];
         }
 
-        return (new Converter())->suggestedSettingsFor($provider);
+        return (new Converter())->suggestedSettingsFor($provider, $source);
     }
 
     public function storeMiscSettings(Request $request, Settings $settings)
