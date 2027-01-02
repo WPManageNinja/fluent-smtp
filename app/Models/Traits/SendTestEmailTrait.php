@@ -6,18 +6,9 @@ use FluentMail\Includes\Support\Arr;
 
 trait SendTestEmailTrait
 {
-    /**
-     * The From address after wp_mail_from filters during the latest test send.
-     *
-     * @var string|null
-     */
-    protected static $testFilteredFrom = null;
-
     public function sendTestEmail($data, $settings)
     {
         if (empty($settings) || empty($data)) return;
-
-        self::$testFilteredFrom = null;
 
         $to = $data['email'];
 
@@ -60,30 +51,13 @@ trait SendTestEmailTrait
             $connectionId = $defaultConnectionId;
         }
 
-        if ($connectionId) {
-            $connections = (array)Arr::get($settings, 'connections', []);
-            if (!isset($connections[$connectionId])) {
-                throw new \Exception(
-                    __('The selected connection no longer exists. Please refresh the connection list and try again.', 'fluent-smtp'),
-                    422
-                );
-            }
-        }
-
         if (!$connectionId) {
             return wp_mail($to, $subject, $body, $headers);
         }
 
-        // Record the From address other plugins filter in for this send only, so
-        // nested sends that mail hooks start cannot change the notice.
-        $recordFrom = static function ($from) {
-            self::$testFilteredFrom = $from;
-        };
-
         // Keep the selection local to this send, including when mail hooks send another message.
         return wp_mail($to, $subject, $body, $headers, [], [], [
             'id' => $connectionId,
-            'recordFrom' => $recordFrom,
         ]);
     }
 
@@ -101,9 +75,6 @@ trait SendTestEmailTrait
     public function testSenderNotice($pickedFrom)
     {
         global $phpmailer;
-
-        $filteredFrom = self::$testFilteredFrom;
-        self::$testFilteredFrom = null;
 
         // No From: the test stopped before it had a sender.
         if (!$phpmailer instanceof \PHPMailer\PHPMailer\PHPMailer || !$phpmailer->From) {
@@ -123,8 +94,12 @@ trait SendTestEmailTrait
             return '';
         }
 
-        if ($filteredFrom && $pickedFrom && strcasecmp($filteredFrom, $pickedFrom) !== 0) {
-            return $this->describeRoutingChange($pickedFrom, $filteredFrom);
+        if ($pickedFrom && !apply_filters('fluentsmtp_disable_from_name_email', false)) {
+            $filteredFrom = apply_filters('wp_mail_from', $pickedFrom);
+
+            if (strcasecmp($filteredFrom, $pickedFrom) !== 0) {
+                return $this->describeRoutingChange($pickedFrom, $filteredFrom);
+            }
         }
 
         return $this->describeSenderChange(

@@ -631,10 +631,6 @@ if (!function_exists('fluentMailSend')) {
             $from_email = apply_filters('wp_mail_from', $from_email);
         }
 
-        if (isset($testConnection['recordFrom']) && is_callable($testConnection['recordFrom'])) {
-            call_user_func($testConnection['recordFrom'], $from_email);
-        }
-
         /**
          * Filters the name to associate with the "from" email address.
          *
