@@ -25,6 +25,13 @@ class FluentPHPMailer
         if ($driver = fluentMailGetProvider($this->phpMailer->From, false, $testConnection)) {
             if ($forceFromEmail = $driver->getSetting('force_from_email_id')) {
                 $this->phpMailer->From = $forceFromEmail;
+            } elseif (!empty($testConnection)) {
+                // Apply the selected connection's sender rules before providers
+                // such as PHP mail send PHPMailer as-is.
+                $senderEmail = $driver->getSenderEmailFor($this->phpMailer);
+                if ($senderEmail) {
+                    $this->phpMailer->From = $senderEmail;
+                }
             }
             return $driver->setPhpMailer($this->phpMailer)->send();
         }
