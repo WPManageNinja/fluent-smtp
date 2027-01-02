@@ -43,29 +43,33 @@ trait SendTestEmailTrait
         }
 
         $connectionId = isset($data['connection_id']) ? sanitize_text_field($data['connection_id']) : '';
-        if (!$connectionId || empty($data['from'])) {
+
+        if (!$connectionId && empty($data['from'])) {
+            $connections = (array)Arr::get($settings, 'connections', []);
+            $defaultConnectionId = (string)Arr::get($settings, 'misc.default_connection');
+
+            if (!$defaultConnectionId || !isset($connections[$defaultConnectionId])) {
+                $defaultConnectionId = $connections ? (string)array_key_first($connections) : '';
+            }
+
+            $connectionId = $defaultConnectionId;
+        }
+
+        if (!$connectionId) {
             return wp_mail($to, $subject, $body, $headers);
         }
 
-        // Record the From address other plugins filter in, without following
-        // nested sends that mail hooks may start.
-        $captureFrom = static function ($from) {
-            if (null === self::$testFilteredFrom) {
-                self::$testFilteredFrom = $from;
-            }
-            return $from;
+        // Record the From address other plugins filter in for this send only, so
+        // nested sends that mail hooks start cannot change the notice.
+        $recordFrom = static function ($from) {
+            self::$testFilteredFrom = $from;
         };
 
-        add_filter('wp_mail_from', $captureFrom, PHP_INT_MAX);
-
-        try {
-            // Keep the selection local to this send, including when mail hooks send another message.
-            return wp_mail($to, $subject, $body, $headers, [], [], [
-                'id' => $connectionId,
-            ]);
-        } finally {
-            remove_filter('wp_mail_from', $captureFrom, PHP_INT_MAX);
-        }
+        // Keep the selection local to this send, including when mail hooks send another message.
+        return wp_mail($to, $subject, $body, $headers, [], [], [
+            'id' => $connectionId,
+            'recordFrom' => $recordFrom,
+        ]);
     }
 
     /**

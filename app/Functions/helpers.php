@@ -211,6 +211,8 @@ if (!function_exists('fluentMailGetProvider')) {
     {
         static $cachedProviders = [];
 
+        // The selected connection is used even when wp_mail_from changed the
+        // From address; testSenderNotice() reports that change separately.
         $testConnectionId = !empty($testConnection['id']) ? $testConnection['id'] : '';
 
         // A test provider is built for this send only: it must not read or
@@ -620,6 +622,10 @@ if (!function_exists('fluentMailSend')) {
              *
              */
             $from_email = apply_filters('wp_mail_from', $from_email);
+        }
+
+        if (isset($testConnection['recordFrom']) && is_callable($testConnection['recordFrom'])) {
+            call_user_func($testConnection['recordFrom'], $from_email);
         }
 
         /**
