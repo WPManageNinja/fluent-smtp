@@ -180,7 +180,10 @@
                 this.throughput = null;
                 this.sender_notice = '';
 
-                this.$post('settings/test', { ...this.form }).then(res => {
+                this.$post('settings/test', {
+                    ...this.form,
+                    connection_id: this.sender_emails[this.form.from] || ''
+                }).then(res => {
                     this.time_taken_human = res.data.time_taken_human || '';
                     this.throughput = res.data.throughput || null;
                     this.sender_notice = res.data.sender_notice || '';

@@ -215,7 +215,9 @@ class SettingsController extends Controller
         $this->verify();
 
         try {
-            $this->app->addAction('wp_mail_failed', [$this, 'onFail']);
+            $this->app->addAction('wp_mail_failed', function ($response) use ($settings) {
+                return $this->onFail($response, $settings);
+            });
 
             $data = $request->except(['action', 'nonce']);
 
@@ -317,13 +319,17 @@ class SettingsController extends Controller
         ];
     }
 
-    public function onFail($response)
+    public function onFail($response, $settings = null)
     {
+        if (!$settings) {
+            $settings = new Settings();
+        }
+
         return $this->sendError([
             'message' => $response->get_error_message(),
             'hint'    => BaseHandler::lastHint(),
             'errors'  => $response->get_error_data(),
-            'sender_notice' => (new Settings())->testSenderNotice($this->request->get('from'))
+            'sender_notice' => $settings->testSenderNotice($this->request->get('from'))
         ], 422);
     }
 

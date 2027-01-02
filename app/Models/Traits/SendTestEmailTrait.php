@@ -6,9 +6,18 @@ use FluentMail\Includes\Support\Arr;
 
 trait SendTestEmailTrait
 {
+    /**
+     * The From address after wp_mail_from filters during the latest test send.
+     *
+     * @var string
+     */
+    protected $testFilteredFrom = '';
+
     public function sendTestEmail($data, $settings)
     {
         if (empty($settings) || empty($data)) return;
+
+        $this->testFilteredFrom = '';
 
         $to = $data['email'];
 
@@ -33,16 +42,42 @@ trait SendTestEmailTrait
             define('FLUENTMAIL_TEST_EMAIL', true);
         }
 
-        return wp_mail($to, $subject, $body, $headers);
+        $connectionId = isset($data['connection_id']) ? sanitize_text_field($data['connection_id']) : '';
+
+        if (!$connectionId && !empty($data['from'])) {
+            $mappings = (array)Arr::get($settings, 'mappings', []);
+            $connectionId = (string)\FluentMail\App\Models\Settings::findMappingKey($mappings, $data['from']);
+        }
+
+        if (!$connectionId) {
+            $connections = (array)Arr::get($settings, 'connections', []);
+            $defaultConnectionId = (string)Arr::get($settings, 'misc.default_connection');
+
+            if (!$defaultConnectionId || !isset($connections[$defaultConnectionId])) {
+                $defaultConnectionId = $connections ? (string)array_key_first($connections) : '';
+            }
+
+            $connectionId = $defaultConnectionId;
+        }
+
+        if (!$connectionId) {
+            return wp_mail($to, $subject, $body, $headers);
+        }
+
+        // Keep the selection local to this send, including when mail hooks send another message.
+        return wp_mail($to, $subject, $body, $headers, [], [], [
+            'id' => $connectionId,
+            'filteredFrom' => &$this->testFilteredFrom,
+        ]);
     }
 
     /**
-     * What to tell the admin when the test email that was just tried used
-     * another sender than the one they picked.
+     * What to tell the admin when a test email used a different sender or route
+     * than the one they picked.
      *
-     * The From address picks the connection, and a plugin can change it on the
-     * way (wp_mail_from). The test does not work around that, because the site's
-     * other emails take the same route.
+     * The test uses the selected connection even when a plugin changes the From
+     * address (wp_mail_from). This reports that change so the test does not hide
+     * how the site's other emails are routed.
      *
      * @param string $pickedFrom Empty for the default connection.
      * @return string Empty when the test used the picked sender.
@@ -51,10 +86,15 @@ trait SendTestEmailTrait
     {
         global $phpmailer;
 
+        $filteredFrom = $this->testFilteredFrom;
+        $this->testFilteredFrom = '';
+
         // No From: the test stopped before it had a sender.
         if (!$phpmailer instanceof \PHPMailer\PHPMailer\PHPMailer || !$phpmailer->From) {
             return '';
         }
+
+        $pickedFrom = trim((string)$pickedFrom) ?: (string)Arr::get(fluentMailDefaultConnection(), 'sender_email');
 
         $handler = fluentMailGetProvider($phpmailer->From);
 
@@ -63,10 +103,47 @@ trait SendTestEmailTrait
         }
 
         // A simulated send has no sender of its own, so it gives no notice.
+        if ($handler instanceof \FluentMail\App\Services\Mailer\Providers\Simulator\Handler) {
+            return '';
+        }
+
+        if ($filteredFrom && $pickedFrom && strcasecmp($filteredFrom, $pickedFrom) !== 0) {
+            return $this->describeRoutingChange($pickedFrom, $filteredFrom);
+        }
+
         return $this->describeSenderChange(
             $pickedFrom,
             $handler->getSenderEmailFor($phpmailer),
             $handler->getSetting('sender_email')
+        );
+    }
+
+    /**
+     * Explains that another plugin changed the From address and where ordinary
+     * mail from that address would go.
+     *
+     * @param string $pickedFrom   The From address picked in the test form.
+     * @param string $filteredFrom The From address after the wp_mail_from filter.
+     * @return string
+     */
+    protected function describeRoutingChange($pickedFrom, $filteredFrom)
+    {
+        $connectionName = (string)Arr::get($this->getConnection($filteredFrom), 'title');
+
+        if (!$connectionName) {
+            $connectionName = (string)Arr::get(fluentMailDefaultConnection(), 'title');
+        }
+
+        if (!$connectionName) {
+            $connectionName = __('default', 'fluent-smtp');
+        }
+
+        return sprintf(
+            /* translators: 1: the email address the admin picked, 2: the email address that was used, 3: connection name */
+            __('This test used the connection you selected. Another plugin or your theme changed the From address from %1$s to %2$s, so your other emails may go through the %3$s connection.', 'fluent-smtp'),
+            $pickedFrom,
+            $filteredFrom,
+            $connectionName
         );
     }
 
