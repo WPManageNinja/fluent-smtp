@@ -49,7 +49,7 @@ trait SendTestEmailTrait
             $connectionId = (string)\FluentMail\App\Models\Settings::findMappingKey($mappings, $data['from']);
         }
 
-        if (!$connectionId && empty($data['from'])) {
+        if (!$connectionId) {
             $connections = (array)Arr::get($settings, 'connections', []);
             $defaultConnectionId = (string)Arr::get($settings, 'misc.default_connection');
 
