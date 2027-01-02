@@ -113,6 +113,24 @@ return array(
                 $contents = str_replace( '"Google_', '"' . $prefix . '\Google_', $contents );
             }
 
+            // Keep the PHP 8.4 and 8.5 fixes on versions that still support PHP 7.4.
+            if ( preg_match( '#(?:^|/)firebase/php-jwt/src/(?:JWT|JWK|CachedKeySet)\.php$#', $file_path ) ) {
+                $contents = strtr( $contents, array(
+                    ' \stdClass &$headers = null' => ' ?\stdClass &$headers = null',
+                    ' string $keyId = null'       => ' ?string $keyId = null',
+                    ' array $head = null'          => ' ?array $head = null',
+                    ' string $defaultAlg = null'   => ' ?string $defaultAlg = null',
+                    ' int $expiresAfter = null'    => ' ?int $expiresAfter = null',
+                ) );
+            }
+
+            if ( preg_match( '#(?:^|/)monolog/monolog/src/Monolog/Processor/(?:Git|Mercurial)Processor\.php$#', $file_path ) ) {
+                $contents = strtr( $contents, array(
+                    '`git branch -v --no-abbrev`' => "\\shell_exec('git branch -v --no-abbrev')",
+                    '`hg id -nb`'                => "(string) \\shell_exec('hg id -nb')",
+                ) );
+            }
+
             if ( false !== strpos( $file_path, 'phpseclib' ) ) {
                 // Use modified prefix just for this patch.
                 $s_prefix = str_replace( '\\', '\\\\', $prefix );
