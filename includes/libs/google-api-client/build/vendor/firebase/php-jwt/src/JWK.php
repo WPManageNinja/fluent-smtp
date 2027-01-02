@@ -49,7 +49,7 @@ class JWK
      *
      * @uses parseKey
      */
-    public static function parseKeySet(array $jwks, string $defaultAlg = null) : array
+    public static function parseKeySet(array $jwks, ?string $defaultAlg = null) : array
     {
         $keys = [];
         if (!isset($jwks['keys'])) {
@@ -84,7 +84,7 @@ class JWK
      *
      * @uses createPemFromModulusAndExponent
      */
-    public static function parseKey(array $jwk, string $defaultAlg = null) : ?\FluentSmtpLib\Firebase\JWT\Key
+    public static function parseKey(array $jwk, ?string $defaultAlg = null) : ?\FluentSmtpLib\Firebase\JWT\Key
     {
         if (empty($jwk)) {
             throw new \InvalidArgumentException('JWK must not be empty');

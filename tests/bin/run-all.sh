@@ -74,6 +74,9 @@ run_static() {
     record "lint: vendored-library-version" $?
   fi
 
+  php "$PLUGIN_DIR/tests/lint/google-bundle-deprecations.php"
+  record "lint: google-bundle-deprecations" $?
+
   if [ -f "$PLUGIN_DIR/tests/lint/committed-autoloader.php" ]; then
     php "$PLUGIN_DIR/tests/lint/committed-autoloader.php"
     record "lint: committed-autoloader" $?

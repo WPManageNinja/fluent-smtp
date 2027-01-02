@@ -73,7 +73,7 @@ class CachedKeySet implements \ArrayAccess
      * @var string|null
      */
     private $defaultAlg;
-    public function __construct(string $jwksUri, \FluentSmtpLib\Psr\Http\Client\ClientInterface $httpClient, \FluentSmtpLib\Psr\Http\Message\RequestFactoryInterface $httpFactory, \FluentSmtpLib\Psr\Cache\CacheItemPoolInterface $cache, int $expiresAfter = null, bool $rateLimit = \false, string $defaultAlg = null)
+    public function __construct(string $jwksUri, \FluentSmtpLib\Psr\Http\Client\ClientInterface $httpClient, \FluentSmtpLib\Psr\Http\Message\RequestFactoryInterface $httpFactory, \FluentSmtpLib\Psr\Cache\CacheItemPoolInterface $cache, ?int $expiresAfter = null, bool $rateLimit = \false, ?string $defaultAlg = null)
     {
         $this->jwksUri = $jwksUri;
         $this->httpClient = $httpClient;
