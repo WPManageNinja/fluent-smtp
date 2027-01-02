@@ -44,6 +44,11 @@ trait SendTestEmailTrait
 
         $connectionId = isset($data['connection_id']) ? sanitize_text_field($data['connection_id']) : '';
 
+        if (!$connectionId && !empty($data['from'])) {
+            $mappings = (array)Arr::get($settings, 'mappings', []);
+            $connectionId = (string)\FluentMail\App\Models\Settings::findMappingKey($mappings, $data['from']);
+        }
+
         if (!$connectionId && empty($data['from'])) {
             $connections = (array)Arr::get($settings, 'connections', []);
             $defaultConnectionId = (string)Arr::get($settings, 'misc.default_connection');
@@ -97,10 +102,6 @@ trait SendTestEmailTrait
 
         $pickedFrom = trim((string)$pickedFrom) ?: (string)Arr::get(fluentMailDefaultConnection(), 'sender_email');
 
-        if ($filteredFrom && $pickedFrom && strcasecmp($filteredFrom, $pickedFrom) !== 0) {
-            return $this->describeRoutingChange($pickedFrom, $filteredFrom);
-        }
-
         $handler = fluentMailGetProvider($phpmailer->From);
 
         if (!$handler) {
@@ -108,6 +109,14 @@ trait SendTestEmailTrait
         }
 
         // A simulated send has no sender of its own, so it gives no notice.
+        if ($handler instanceof \FluentMail\App\Services\Mailer\Providers\Simulator\Handler) {
+            return '';
+        }
+
+        if ($filteredFrom && $pickedFrom && strcasecmp($filteredFrom, $pickedFrom) !== 0) {
+            return $this->describeRoutingChange($pickedFrom, $filteredFrom);
+        }
+
         return $this->describeSenderChange(
             $pickedFrom,
             $handler->getSenderEmailFor($phpmailer),
